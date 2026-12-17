@@ -126,12 +126,23 @@
     return String(v);
   }
 
+  function pickAutoStatus(item) {
+    return String(item?.["Auto Status"] ?? item?.autoStatus ?? "").trim();
+  }
+
+  function resolveEffectiveStatus(item, taskKey, statusMap) {
+    const manual = String(statusMap?.[taskKey] || "").trim();
+    if (manual) return manual;
+    return pickAutoStatus(item);
+  }
+
   function pillFor(status) {
     if (status === "awaiting_parts") return { cls: "backlogStatus-awaiting_parts", text: "Attention Required" };
     if (status === "in_progress")    return { cls: "backlogStatus-in_progress",    text: "In Progress" };
     if (status === "on_order")       return { cls: "backlogStatus-on_order",       text: "On Order" };
     if (status === "contractor")     return { cls: "backlogStatus-contractor",     text: "Contractor" };
     if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Scheduled" };
+    if (status === "complete")       return { cls: "backlogStatus-complete",       text: "Complete" };
     return null;
   }
 
@@ -142,7 +153,8 @@
       "Task ID","TaskId","Task Number","Task #","id"
     ]);
     const ignoreLower = new Set([
-      "backlog status"
+      "backlog status",
+      "auto status"
     ]);
 
     let keys = Array.isArray(columns) && columns.length
@@ -184,7 +196,7 @@
     items.forEach((item, idx) => {
       const taskRaw = String(pickTask(item) ?? "").trim();
       const taskKey = taskRaw || ("row_" + idx);
-      const st = String(statusMap[taskKey] || "");
+      const st = resolveEffectiveStatus(item, taskKey, statusMap);
       if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
       else counts[""] += 1;
     });
@@ -305,7 +317,7 @@
       const taskRaw = normalizeText(pickTask(item));
       const desc = normalizeText(pickDesc(item));
       const taskKey = taskRaw || ("row_" + idx);
-      const status = String(statusMap[taskKey] || "");
+      const status = resolveEffectiveStatus(item, taskKey, statusMap);
 
       const row = document.createElement("div");
       row.className = "backlogRow";
