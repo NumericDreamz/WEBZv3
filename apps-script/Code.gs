@@ -1010,10 +1010,14 @@ var BacklogSync = (function () {
     // Rule 3: Sublocation contains "200"
     if (!matchesSublocation200(o, ae)) return false;
 
-    // Rule 4: Description does not start with ACI, PdM, or MHM
+    // Rule 4: Description does not start with ACI, PdM, or MHM (including optional leading "0564_" / "200 " prefix)
     var desc = String(HttpClient.pick(o, ["description"]) || "").trim().toLowerCase();
+    var descNoSitePrefix = desc.replace(/^(?:0?564|200)[\s_-]+/, "");
     for (var i = 0; i < EXCLUDED_DESC_PREFIXES.length; i++) {
-      if (desc.indexOf(EXCLUDED_DESC_PREFIXES[i]) === 0) return false;
+      var pfx = EXCLUDED_DESC_PREFIXES[i];
+      if (desc.indexOf(pfx) === 0 || descNoSitePrefix.indexOf(pfx) === 0) {
+        return false;
+      }
     }
 
     return true;
