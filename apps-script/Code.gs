@@ -264,6 +264,11 @@ var HttpClient = (function () {
       parts.push("$top=" + encodeURIComponent(String(top)));
     }
 
+    var skip = parseInt(String(o.skip || 0), 10);
+    if (!isNaN(skip) && skip > 0) {
+      parts.push("$skip=" + encodeURIComponent(String(skip)));
+    }
+
     var orderBy = String(o.orderBy !== undefined ? o.orderBy : V3Config.DEFAULTS.odataOrderBy).trim();
     if (orderBy) {
       parts.push("$orderby=" + encodeURIComponent(orderBy));
@@ -386,7 +391,28 @@ var HttpClient = (function () {
       if (res.rows && res.rows.length) {
         allRows = allRows.concat(res.rows);
       }
-      url = (o.singlePage ? "" : res.nextLink) || "";
+
+      var nextUrl = "";
+      if (!o.singlePage) {
+        if (res.nextLink) {
+          nextUrl = res.nextLink;
+        } else if (
+          res.odataCount !== null &&
+          allRows.length < res.odataCount &&
+          res.rows &&
+          res.rows.length > 0
+        ) {
+          nextUrl = buildODataUrl(baseUrl, {
+            expand: o.expand,
+            siteFilter: o.siteFilter,
+            extraFilter: o.extraFilter,
+            top: o.top,
+            skip: allRows.length,
+            orderBy: o.orderBy
+          });
+        }
+      }
+      url = nextUrl;
       page++;
     }
 
@@ -396,6 +422,7 @@ var HttpClient = (function () {
       authError: false,
       requestUrl: firstUrl,
       rows: allRows,
+      pagesFetched: page,
       odataCount: lastRes ? lastRes.odataCount : allRows.length
     };
   }
@@ -478,31 +505,69 @@ var SyncHealth = (function () {
   }
 
   function recordModuleHealth(moduleName, result) {
+    var nowMs = Date.now();
+    var nowIso = new Date(nowMs).toISOString();
+    var ok = Boolean(result && result.ok);
+    var status = ok ? "ok" : (result && result.authError ? "auth_expired" : "error");
+    var recordCount = ok ? Number(result.recordCount || 0) : "";
+    var httpStatus = result && result.httpStatus ? Number(result.httpStatus) : "";
+    var message = ok
+      ? ("Synced " + recordCount + " records")
+      : String((result && result.error) || "Unknown sync error");
+
+    var propKey = "V3_HEALTH_" + moduleName;
+    var prevProp = null;
+    try {
+      var rawPrev = V3Config.getProp(propKey, "");
+      if (rawPrev) prevProp = JSON.parse(rawPrev);
+    } catch (_) {}
+
+    var lastSuccessAt = ok ? nowIso : (prevProp && prevProp.lastSuccessAt ? prevProp.lastSuccessAt : "");
+    var sheetUnchangedOk = Boolean(
+      ok &&
+      result && result.skippedSheetWrite &&
+      prevProp &&
+      prevProp.status === "ok" &&
+      Number(prevProp.recordCount) === Number(recordCount) &&
+      prevProp.sheetWrittenAt &&
+      (nowMs - Number(prevProp.sheetWrittenAt)) < 300000
+    );
+
+    var entry = {
+      module: moduleName,
+      status: status,
+      lastRunAt: nowIso,
+      lastSuccessAt: lastSuccessAt,
+      recordCount: recordCount,
+      httpStatus: httpStatus,
+      message: message,
+      sheetWrittenAt: sheetUnchangedOk ? Number(prevProp.sheetWrittenAt) : nowMs
+    };
+    try { V3Config.setProp(propKey, JSON.stringify(entry)); } catch (_) {}
+
+    if (sheetUnchangedOk) {
+      return;
+    }
+
     var lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
       var sheet = getSheet();
       var values = sheet.getDataRange().getValues();
-      var nowIso = new Date().toISOString();
 
       var rowIdx = -1;
-      var prevSuccess = "";
+      var sheetPrevSuccess = "";
       for (var i = 1; i < values.length; i++) {
         if (String(values[i][0] || "").trim() === moduleName) {
           rowIdx = i + 1;
-          prevSuccess = String(values[i][3] || "");
+          sheetPrevSuccess = String(values[i][3] || "");
           break;
         }
       }
 
-      var ok = Boolean(result && result.ok);
-      var status = ok ? "ok" : (result && result.authError ? "auth_expired" : "error");
-      var lastSuccessAt = ok ? nowIso : prevSuccess;
-      var recordCount = ok ? Number(result.recordCount || 0) : "";
-      var httpStatus = result && result.httpStatus ? Number(result.httpStatus) : "";
-      var message = ok
-        ? ("Synced " + recordCount + " records")
-        : String((result && result.error) || "Unknown sync error");
+      if (!ok && !lastSuccessAt && sheetPrevSuccess) {
+        lastSuccessAt = sheetPrevSuccess;
+      }
 
       var rowData = [moduleName, status, nowIso, lastSuccessAt, recordCount, httpStatus, message];
       if (rowIdx > 0) {
@@ -516,20 +581,42 @@ var SyncHealth = (function () {
   }
 
   function readAllModuleHealth() {
-    var sheet = getSheet();
-    var values = sheet.getDataRange().getValues();
-    if (values.length <= 1) return [];
-
-    var headers = values[0].map(function (h) { return String(h || "").trim(); });
-    var out = [];
-    for (var i = 1; i < values.length; i++) {
-      var obj = {};
-      for (var c = 0; c < headers.length; c++) {
-        obj[headers[c]] = values[i][c];
+    var byMod = {};
+    try {
+      var sheet = getSheet();
+      var values = sheet.getDataRange().getValues();
+      if (values.length > 1) {
+        var headers = values[0].map(function (h) { return String(h || "").trim(); });
+        for (var i = 1; i < values.length; i++) {
+          var obj = {};
+          for (var c = 0; c < headers.length; c++) {
+            obj[headers[c]] = values[i][c];
+          }
+          if (obj.module) byMod[String(obj.module)] = obj;
+        }
       }
-      if (obj.module) out.push(obj);
-    }
-    return out;
+    } catch (_) {}
+
+    ["backlog", "statusMonitor"].forEach(function (mod) {
+      try {
+        var raw = V3Config.getProp("V3_HEALTH_" + mod, "");
+        if (!raw) return;
+        var cached = JSON.parse(raw);
+        if (cached && cached.module) {
+          byMod[mod] = {
+            module: cached.module,
+            status: cached.status,
+            lastRunAt: cached.lastRunAt,
+            lastSuccessAt: cached.lastSuccessAt,
+            recordCount: cached.recordCount,
+            httpStatus: cached.httpStatus,
+            message: cached.message
+          };
+        }
+      } catch (_) {}
+    });
+
+    return Object.keys(byMod).map(function (k) { return byMod[k]; });
   }
 
   return {
@@ -816,6 +903,24 @@ var SheetStore = (function () {
     }
   }
 
+  function computeDigest(payload) {
+    var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(payload || []));
+    return Utilities.base64EncodeWebSafe(bytes);
+  }
+
+  function replaceTableRowsIfChanged(sheetName, headers, rowArrays, digestPropKey, stablePayload) {
+    var hash = computeDigest(stablePayload !== undefined ? stablePayload : rowArrays);
+    if (digestPropKey && V3Config.getProp(digestPropKey, "") === hash) {
+      return { ok: true, skippedSheetWrite: true, rowCount: (rowArrays || []).length };
+    }
+    var out = replaceTableRows(sheetName, headers, rowArrays);
+    if (digestPropKey) {
+      try { V3Config.setProp(digestPropKey, hash); } catch (_) {}
+    }
+    out.skippedSheetWrite = false;
+    return out;
+  }
+
   return {
     readKvState: readKvState,
     readKvKey: readKvKey,
@@ -823,7 +928,8 @@ var SheetStore = (function () {
     patchKvState: patchKvState,
     readBacklog: readBacklog,
     readStatusMonitor: readStatusMonitor,
-    replaceTableRows: replaceTableRows
+    replaceTableRows: replaceTableRows,
+    replaceTableRowsIfChanged: replaceTableRowsIfChanged
   };
 })();
 
@@ -944,15 +1050,33 @@ var BacklogSync = (function () {
   function syncBacklog() {
     var result;
     try {
-      var res = HttpClient.fetchODataTasks({ maxPages: 15 });
+      // Try filtering out PM tasks server-side first for fast single-page sync; fall back if OData rejects ne
+      var res = HttpClient.fetchODataTasks({ maxPages: 15, top: 250, extraFilter: "obj/type ne 'pm'" });
+      if (!res.ok && !res.authError && res.httpStatus === 400) {
+        res = HttpClient.fetchODataTasks({ maxPages: 15, top: 250 });
+      }
       if (!res.ok) {
         result = res;
       } else {
         var allRows = res.rows || [];
         var chosen = allRows.filter(isBacklogCandidate);
         var rows = chosen.map(mapBacklogItem);
-        SheetStore.replaceTableRows(V3Config.SHEETS.backlog, HEADERS, rows);
-        result = { ok: true, httpStatus: res.httpStatus, recordCount: rows.length };
+        var writeRes = SheetStore.replaceTableRowsIfChanged(
+          V3Config.SHEETS.backlog,
+          HEADERS,
+          rows,
+          "V3_LAST_BACKLOG_HASH",
+          rows
+        );
+        try { V3Config.setProp("V3_LAST_BACKLOG_SYNC_MS", String(Date.now())); } catch (_) {}
+        result = {
+          ok: true,
+          httpStatus: res.httpStatus,
+          recordCount: rows.length,
+          fetchedCount: allRows.length,
+          pagesFetched: res.pagesFetched || 1,
+          skippedSheetWrite: Boolean(writeRes && writeRes.skippedSheetWrite)
+        };
       }
     } catch (err) {
       result = {
@@ -1125,8 +1249,21 @@ var StatusSync = (function () {
           return mapStatusAsset(asset, taskByAsset[aid] || null, nowIso);
         });
 
-        SheetStore.replaceTableRows(V3Config.SHEETS.status, HEADERS, mapped);
-        result = { ok: true, httpStatus: res.httpStatus, recordCount: mapped.length };
+        var stablePayload = mapped.map(function (row) { return row.slice(0, 24); });
+        var writeRes = SheetStore.replaceTableRowsIfChanged(
+          V3Config.SHEETS.status,
+          HEADERS,
+          mapped,
+          "V3_LAST_STATUS_HASH",
+          stablePayload
+        );
+        try { V3Config.setProp("V3_LAST_STATUS_SYNC_MS", String(Date.now())); } catch (_) {}
+        result = {
+          ok: true,
+          httpStatus: res.httpStatus,
+          recordCount: mapped.length,
+          skippedSheetWrite: Boolean(writeRes && writeRes.skippedSheetWrite)
+        };
       }
     } catch (err) {
       result = {
@@ -1264,12 +1401,18 @@ function doPost(e) {
     if (action === "sync_now") {
       var payloadBody = p.payload ? JSON.parse(p.payload) : {};
       var target = String(payloadBody.module || p.module || "all").trim().toLowerCase();
+      var forceSync = Boolean(payloadBody.force);
       var results = {};
       if (target === "all" || target === "backlog") {
         results.backlog = BacklogSync.syncBacklog();
       }
       if (target === "all" || target === "status" || target === "statusmonitor") {
-        results.statusMonitor = StatusSync.syncStatusMonitor();
+        var lastStatusMs = Number(V3Config.getProp("V3_LAST_STATUS_SYNC_MS", "0")) || 0;
+        if (!forceSync && lastStatusMs > 0 && (Date.now() - lastStatusMs) < 45000) {
+          results.statusMonitor = { ok: true, throttled: true, message: "Using recent sync (<45s ago)." };
+        } else {
+          results.statusMonitor = StatusSync.syncStatusMonitor();
+        }
       }
       return jsonOut({
         ok: true,
@@ -1284,11 +1427,41 @@ function doPost(e) {
   }
 }
 
-function scheduledBacklogSync() {
+function isShopActiveWindow() {
+  var now = new Date();
+  // Format "u" returns ISO weekday 1 (Mon) .. 7 (Sun); "HH" returns 00..23 in America/Chicago
+  var dow = parseInt(Utilities.formatDate(now, "America/Chicago", "u"), 10);
+  var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
+  return dow >= 1 && dow <= 5 && hour >= 6 && hour < 15;
+}
+
+function shouldRunScheduledModule(e, lastSyncPropKey, offShiftMs) {
+  // Manual runs from the editor (no triggerUid) or Sync All always run immediately
+  if (!e || !e.triggerUid) return true;
+
+  var tokenStatus = TokenService.getTokenStatus();
+  var inActiveShift = isShopActiveWindow();
+  if (inActiveShift && !tokenStatus.isExpired) {
+    return true;
+  }
+
+  var lastMs = Number(V3Config.getProp(lastSyncPropKey, "0")) || 0;
+  return !lastMs || (Date.now() - lastMs) >= offShiftMs;
+}
+
+function scheduledBacklogSync(e) {
+  // On-shift (Mon-Fri 06:00-15:00 CT): runs every trigger tick (5-10 min); off-shift or expired token: relaxes to 30 min
+  if (!shouldRunScheduledModule(e, "V3_LAST_BACKLOG_SYNC_MS", 30 * 60 * 1000)) {
+    return { ok: true, skippedOffShift: true };
+  }
   return BacklogSync.syncBacklog();
 }
 
-function scheduledStatusSync() {
+function scheduledStatusSync(e) {
+  // On-shift (Mon-Fri 06:00-15:00 CT): runs every trigger tick (1 min); off-shift or expired token: relaxes to 15 min
+  if (!shouldRunScheduledModule(e, "V3_LAST_STATUS_SYNC_MS", 15 * 60 * 1000)) {
+    return { ok: true, skippedOffShift: true };
+  }
   return StatusSync.syncStatusMonitor();
 }
 
