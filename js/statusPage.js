@@ -338,7 +338,9 @@
 
   async function refresh(forceSync = false) {
     const list = $("smList");
-    if (list) list.textContent = "Loading status…";
+    if (list && (forceSync || !list.querySelector(".sm-row"))) {
+      list.textContent = "Loading status…";
+    }
 
     try {
       const data = await loadStatus(forceSync);
@@ -377,5 +379,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     wire();
     refresh(false);
+    setInterval(() => {
+      if (!document.hidden) refresh(false);
+    }, 60 * 1000);
   });
 })();

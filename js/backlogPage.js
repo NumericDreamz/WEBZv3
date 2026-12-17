@@ -613,6 +613,12 @@
     }
 
     await reload(false);
+
+    if (!host.__blPollTimer) {
+      host.__blPollTimer = setInterval(() => {
+        if (!document.hidden) reload(false);
+      }, 5 * 60 * 1000);
+    }
   }
 
   if (document.readyState === "loading") {
