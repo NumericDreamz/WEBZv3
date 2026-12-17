@@ -1,0 +1,1127 @@
+/**
+ * Code.gs — WEBZ v3 Google Apps Script Backend (Single-File Modular Bundle)
+ *
+ * Targets dedicated *_v3 tabs in PortalState (1HT_CbFVBLKAGBhQBAirOWZLbQYZOHK1Owtn2s5zBsaM)
+ * so v2 remains completely untouched.
+ *
+ * Required Script Property:
+ *   - V3_PORTAL_AUTH_TOKEN : Shared app token matching js/config.js
+ *
+ * Managed via Settings UI / Auth Prompt / Script Properties:
+ *   - V3_EMPLOYER_BEARER_TOKEN : 24-hour eFactoryPro Bearer token (never stored in Sheets or GitHub)
+ *   - V3_EMPLOYER_BEARER_SET_AT
+ *   - V3_EFP_ODATA_URL         : Defaults to https://work.efactorypro.com/tasks/odata/tasks
+ *   - V3_EFP_ODATA_FILTER      : Optional OData $filter
+ *   - V3_EFP_ODATA_TOP         : Defaults to 250
+ */
+
+/* ============================================================================
+ * 1. V3Config
+ * ============================================================================ */
+var V3Config = (function () {
+  var SPREADSHEET_ID = "1HT_CbFVBLKAGBhQBAirOWZLbQYZOHK1Owtn2s5zBsaM";
+
+  var SHEETS = {
+    kv: "PortalStateKV_v3",
+    backlog: "backlogState_v3",
+    status: "statusMonitor_v3",
+    syncHealth: "syncHealth_v3"
+  };
+
+  var PROP_KEYS = {
+    portalToken: "V3_PORTAL_AUTH_TOKEN",
+    bearerToken: "V3_EMPLOYER_BEARER_TOKEN",
+    bearerSetAt: "V3_EMPLOYER_BEARER_SET_AT",
+    odataUrl: "V3_EFP_ODATA_URL",
+    odataFilter: "V3_EFP_ODATA_FILTER",
+    odataTop: "V3_EFP_ODATA_TOP"
+  };
+
+  var DEFAULTS = {
+    odataUrl: "https://api.ats.k8p.efactorypro.com/tasks/odata/tasks",
+    odataExpand: "obj",
+    odataFilter: "(obj/siteid eq '487A6172-4529-41D3-81A2-9ED514098FCC') and ((obj/status eq 'new') or (obj/status eq 'hold') or (obj/status eq 'in planning') or (obj/status eq 'in progress') or (obj/status eq 'ready for execution'))",
+    odataTop: 100,
+    odataOrderBy: "obj/gridproperties/displayidnumber desc"
+  };
+
+  var TOKEN_TTL_HOURS = 24;
+
+  function getProps() {
+    return PropertiesService.getScriptProperties();
+  }
+
+  function getSpreadsheet() {
+    return SpreadsheetApp.openById(SPREADSHEET_ID);
+  }
+
+  function getProp(key, fallback) {
+    var val = getProps().getProperty(key);
+    return (val !== null && val !== undefined && String(val).trim() !== "")
+      ? String(val).trim()
+      : (fallback !== undefined ? String(fallback) : "");
+  }
+
+  function setProp(key, value) {
+    var cleaned = String(value !== null && value !== undefined ? value : "").trim();
+    if (!cleaned) {
+      getProps().deleteProperty(key);
+    } else {
+      getProps().setProperty(key, cleaned);
+    }
+  }
+
+  function getODataConfig() {
+    var topNum = parseInt(getProp(PROP_KEYS.odataTop, DEFAULTS.odataTop), 10);
+    if (isNaN(topNum) || topNum < 1) topNum = DEFAULTS.odataTop;
+    if (topNum > 1000) topNum = 1000;
+
+    return {
+      odataUrl: getProp(PROP_KEYS.odataUrl, DEFAULTS.odataUrl),
+      odataFilter: getProp(PROP_KEYS.odataFilter, DEFAULTS.odataFilter),
+      odataTop: topNum,
+      odataOrderBy: DEFAULTS.odataOrderBy
+    };
+  }
+
+  function setODataConfig(cfg) {
+    var c = cfg || {};
+    if (c.odataUrl !== undefined) {
+      var url = String(c.odataUrl || "").trim();
+      if (url && !/^https:\/\/([a-z0-9-]+\.)*efactorypro\.com\//i.test(url)) {
+        throw new Error("OData URL must be an https://*.efactorypro.com/ endpoint");
+      }
+      setProp(PROP_KEYS.odataUrl, url || DEFAULTS.odataUrl);
+    }
+    if (c.odataFilter !== undefined) {
+      setProp(PROP_KEYS.odataFilter, String(c.odataFilter || "").trim());
+    }
+    if (c.odataTop !== undefined) {
+      var n = parseInt(String(c.odataTop || DEFAULTS.odataTop), 10);
+      if (isNaN(n) || n < 1) n = DEFAULTS.odataTop;
+      if (n > 1000) n = 1000;
+      setProp(PROP_KEYS.odataTop, String(n));
+    }
+    return getODataConfig();
+  }
+
+  return {
+    SPREADSHEET_ID: SPREADSHEET_ID,
+    SHEETS: SHEETS,
+    PROP_KEYS: PROP_KEYS,
+    DEFAULTS: DEFAULTS,
+    TOKEN_TTL_HOURS: TOKEN_TTL_HOURS,
+    getProps: getProps,
+    getSpreadsheet: getSpreadsheet,
+    getProp: getProp,
+    setProp: setProp,
+    getODataConfig: getODataConfig,
+    setODataConfig: setODataConfig
+  };
+})();
+
+/* ============================================================================
+ * 2. TokenService
+ * ============================================================================ */
+var TokenService = (function () {
+  function extractTokenInput(rawInput) {
+    var s = String(rawInput || "").trim();
+    if (!s) return "";
+    if (s.charAt(0) === "{") {
+      try {
+        var parsed = JSON.parse(s);
+        if (parsed && parsed.access_token) s = String(parsed.access_token).trim();
+      } catch (_) {}
+    }
+    return s.replace(/^Bearer\s+/i, "").trim();
+  }
+
+  function decodeJwtExpMs(jwt) {
+    try {
+      var parts = String(jwt || "").split(".");
+      if (parts.length !== 3) return 0;
+      var b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      var jsonStr = Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString();
+      var payload = JSON.parse(jsonStr);
+      return payload && payload.exp ? Number(payload.exp) * 1000 : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function setBearerToken(rawToken) {
+    var cleaned = extractTokenInput(rawToken);
+    if (!cleaned) {
+      throw new Error("Bearer token cannot be empty.");
+    }
+    V3Config.setProp(V3Config.PROP_KEYS.bearerToken, cleaned);
+    V3Config.setProp(V3Config.PROP_KEYS.bearerSetAt, String(Date.now()));
+    return getTokenStatus();
+  }
+
+  function clearBearerToken() {
+    var props = V3Config.getProps();
+    props.deleteProperty(V3Config.PROP_KEYS.bearerToken);
+    props.deleteProperty(V3Config.PROP_KEYS.bearerSetAt);
+    return getTokenStatus();
+  }
+
+  function getBearerToken() {
+    return V3Config.getProp(V3Config.PROP_KEYS.bearerToken, "");
+  }
+
+  function getTokenStatus() {
+    var token = getBearerToken();
+    var hasToken = Boolean(token);
+    var setAtMs = Number(V3Config.getProp(V3Config.PROP_KEYS.bearerSetAt, "0")) || 0;
+    var jwtExpMs = hasToken ? decodeJwtExpMs(token) : 0;
+    var ttlMs = V3Config.TOKEN_TTL_HOURS * 3600 * 1000;
+
+    var ageMs = (hasToken && setAtMs > 0) ? Math.max(0, Date.now() - setAtMs) : null;
+    var remainingMs = null;
+    if (jwtExpMs > 0) {
+      remainingMs = Math.max(0, jwtExpMs - Date.now());
+    } else if (ageMs !== null) {
+      remainingMs = Math.max(0, ttlMs - ageMs);
+    }
+
+    var isExpired = !hasToken || (remainingMs !== null && remainingMs <= 0);
+
+    return {
+      hasToken: hasToken,
+      setAtIso: setAtMs > 0 ? new Date(setAtMs).toISOString() : null,
+      expiresAtIso: jwtExpMs > 0 ? new Date(jwtExpMs).toISOString() : null,
+      ageHours: ageMs !== null ? Number((ageMs / 3600000).toFixed(2)) : null,
+      expiresInHours: remainingMs !== null ? Number((remainingMs / 3600000).toFixed(2)) : null,
+      isExpired: isExpired
+    };
+  }
+
+  return {
+    setBearerToken: setBearerToken,
+    clearBearerToken: clearBearerToken,
+    getBearerToken: getBearerToken,
+    getTokenStatus: getTokenStatus
+  };
+})();
+
+/* ============================================================================
+ * 3. HttpClient (eFactoryPro OData GET + Bearer client with pagination)
+ * ============================================================================ */
+var HttpClient = (function () {
+  function pick(obj, keys) {
+    if (!obj || typeof obj !== "object") return "";
+    for (var i = 0; i < keys.length; i++) {
+      var val = obj[keys[i]];
+      if (val !== undefined && val !== null && String(val).trim() !== "") {
+        return val;
+      }
+    }
+    return "";
+  }
+
+  function buildODataUrl(baseUrl, opts) {
+    var o = opts || {};
+    var cleanBase = String(baseUrl || V3Config.DEFAULTS.odataUrl).trim().replace(/\/+$/, "");
+    var parts = [];
+
+    var expand = String(o.expand !== undefined ? o.expand : V3Config.DEFAULTS.odataExpand).trim();
+    if (expand) {
+      parts.push("$expand=" + encodeURIComponent(expand));
+    }
+
+    var filters = [];
+    if (o.siteFilter && String(o.siteFilter).trim()) {
+      filters.push("(" + String(o.siteFilter).trim() + ")");
+    }
+    if (o.extraFilter && String(o.extraFilter).trim()) {
+      filters.push("(" + String(o.extraFilter).trim() + ")");
+    }
+    if (filters.length) {
+      parts.push("$filter=" + encodeURIComponent(filters.length === 1 ? filters[0] : filters.join(" and ")));
+    }
+
+    var top = parseInt(String(o.top || V3Config.DEFAULTS.odataTop), 10);
+    if (!isNaN(top) && top > 0) {
+      parts.push("$top=" + encodeURIComponent(String(top)));
+    }
+
+    var orderBy = String(o.orderBy !== undefined ? o.orderBy : V3Config.DEFAULTS.odataOrderBy).trim();
+    if (orderBy) {
+      parts.push("$orderby=" + encodeURIComponent(orderBy));
+    }
+
+    parts.push("$count=true");
+
+    return cleanBase + (parts.length ? ("?" + parts.join("&")) : "");
+  }
+
+  function extractRows(payload) {
+    if (Array.isArray(payload)) return payload;
+    if (payload && Array.isArray(payload.value)) return payload.value;
+    if (payload && Array.isArray(payload.items)) return payload.items;
+    if (payload && Array.isArray(payload.data)) return payload.data;
+    if (payload && Array.isArray(payload.results)) return payload.results;
+    return [];
+  }
+
+  function getJson(url, bearerToken, extraHeaders) {
+    var targetUrl = String(url || "").trim();
+    if (!targetUrl) {
+      return { ok: false, httpStatus: 0, authError: false, error: "Endpoint URL is not configured." };
+    }
+
+    if (!/^https:\/\/([a-z0-9-]+\.)*efactorypro\.com\//i.test(targetUrl)) {
+      return { ok: false, httpStatus: 0, authError: false, error: "Target URL must be under https://*.efactorypro.com/" };
+    }
+
+    var token = String(bearerToken || "").trim().replace(/^Bearer\s+/i, "");
+    if (!token) {
+      return { ok: false, httpStatus: 0, authError: true, error: "Employer Bearer token is not set." };
+    }
+
+    var headers = {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/json, text/plain, */*",
+      "Origin": "https://work.efactorypro.com",
+      "Referer": "https://work.efactorypro.com/"
+    };
+    if (extraHeaders && typeof extraHeaders === "object") {
+      Object.keys(extraHeaders).forEach(function (k) {
+        headers[k] = extraHeaders[k];
+      });
+    }
+
+    try {
+      var res = UrlFetchApp.fetch(targetUrl, {
+        method: "get",
+        headers: headers,
+        muteHttpExceptions: true,
+        followRedirects: true
+      });
+
+      var code = res.getResponseCode();
+      var bodyText = res.getContentText() || "";
+
+      if (code === 401 || code === 403) {
+        return {
+          ok: false,
+          httpStatus: code,
+          authError: true,
+          error: "Bearer token rejected (HTTP " + code + "). Please sign in to eFactoryPro to refresh your 24h token."
+        };
+      }
+
+      if (code < 200 || code >= 300) {
+        return {
+          ok: false,
+          httpStatus: code,
+          authError: false,
+          error: "HTTP " + code + ": " + bodyText.slice(0, 240)
+        };
+      }
+
+      var data = JSON.parse(bodyText);
+      var nextLink = (data && data["@odata.nextLink"]) ? String(data["@odata.nextLink"]) : "";
+      if (nextLink && !/^https:\/\/([a-z0-9-]+\.)*efactorypro\.com\//i.test(nextLink)) {
+        // Rewrite internal azure host nextLink back to public api.ats.k8p.efactorypro.com host
+        nextLink = nextLink.replace(/^https?:\/\/[^\/]+/i, "https://api.ats.k8p.efactorypro.com");
+      }
+
+      return {
+        ok: true,
+        httpStatus: code,
+        authError: false,
+        data: data,
+        rows: extractRows(data),
+        nextLink: nextLink,
+        odataCount: (data && typeof data["@odata.count"] === "number") ? data["@odata.count"] : null
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 0,
+        authError: false,
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+  }
+
+  function fetchODataTasks(opts) {
+    var o = opts || {};
+    var odataCfg = V3Config.getODataConfig();
+    var token = TokenService.getBearerToken();
+    var maxPages = o.maxPages || 5;
+    var url = buildODataUrl(odataCfg.odataUrl, {
+      top: o.top || odataCfg.odataTop,
+      siteFilter: odataCfg.odataFilter,
+      extraFilter: o.extraFilter || "",
+      orderBy: o.orderBy !== undefined ? o.orderBy : odataCfg.odataOrderBy
+    });
+
+    var allRows = [];
+    var page = 0;
+    var lastRes = null;
+    var firstUrl = url;
+
+    while (url && page < maxPages) {
+      var res = getJson(url, token);
+      lastRes = res;
+      if (!res.ok) {
+        res.requestUrl = url;
+        return res;
+      }
+      if (res.rows && res.rows.length) {
+        allRows = allRows.concat(res.rows);
+      }
+      url = (o.singlePage ? "" : res.nextLink) || "";
+      page++;
+    }
+
+    return {
+      ok: true,
+      httpStatus: lastRes ? lastRes.httpStatus : 200,
+      authError: false,
+      requestUrl: firstUrl,
+      rows: allRows,
+      odataCount: lastRes ? lastRes.odataCount : allRows.length
+    };
+  }
+
+  function probeOData() {
+    var res = fetchODataTasks({ top: 3, singlePage: true });
+    if (!res.ok) return res;
+    var rows = res.rows || [];
+    var first = rows.length ? rows[0] : null;
+    var keys = first && typeof first === "object" ? Object.keys(first) : [];
+    return {
+      ok: true,
+      httpStatus: res.httpStatus,
+      requestUrl: res.requestUrl,
+      odataCount: res.odataCount,
+      sampleCount: rows.length,
+      keys: keys,
+      sampleRecord: first
+    };
+  }
+
+  return {
+    pick: pick,
+    buildODataUrl: buildODataUrl,
+    extractRows: extractRows,
+    getJson: getJson,
+    fetchODataTasks: fetchODataTasks,
+    probeOData: probeOData
+  };
+})();
+
+/* ============================================================================
+ * 4. SyncHealth (per-module status tracking in syncHealth_v3)
+ * ============================================================================ */
+var SyncHealth = (function () {
+  var HEADERS = ["module", "status", "lastRunAt", "lastSuccessAt", "recordCount", "httpStatus", "message"];
+
+  function getSheet() {
+    var ss = V3Config.getSpreadsheet();
+    var sheet = ss.getSheetByName(V3Config.SHEETS.syncHealth);
+    if (!sheet) {
+      sheet = ss.insertSheet(V3Config.SHEETS.syncHealth);
+      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+    }
+    return sheet;
+  }
+
+  function recordModuleHealth(moduleName, result) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      var sheet = getSheet();
+      var values = sheet.getDataRange().getValues();
+      var nowIso = new Date().toISOString();
+
+      var rowIdx = -1;
+      var prevSuccess = "";
+      for (var i = 1; i < values.length; i++) {
+        if (String(values[i][0] || "").trim() === moduleName) {
+          rowIdx = i + 1;
+          prevSuccess = String(values[i][3] || "");
+          break;
+        }
+      }
+
+      var ok = Boolean(result && result.ok);
+      var status = ok ? "ok" : (result && result.authError ? "auth_expired" : "error");
+      var lastSuccessAt = ok ? nowIso : prevSuccess;
+      var recordCount = ok ? Number(result.recordCount || 0) : "";
+      var httpStatus = result && result.httpStatus ? Number(result.httpStatus) : "";
+      var message = ok
+        ? ("Synced " + recordCount + " records")
+        : String((result && result.error) || "Unknown sync error");
+
+      var rowData = [moduleName, status, nowIso, lastSuccessAt, recordCount, httpStatus, message];
+      if (rowIdx > 0) {
+        sheet.getRange(rowIdx, 1, 1, HEADERS.length).setValues([rowData]);
+      } else {
+        sheet.appendRow(rowData);
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  function readAllModuleHealth() {
+    var sheet = getSheet();
+    var values = sheet.getDataRange().getValues();
+    if (values.length <= 1) return [];
+
+    var headers = values[0].map(function (h) { return String(h || "").trim(); });
+    var out = [];
+    for (var i = 1; i < values.length; i++) {
+      var obj = {};
+      for (var c = 0; c < headers.length; c++) {
+        obj[headers[c]] = values[i][c];
+      }
+      if (obj.module) out.push(obj);
+    }
+    return out;
+  }
+
+  return {
+    recordModuleHealth: recordModuleHealth,
+    readAllModuleHealth: readAllModuleHealth
+  };
+})();
+
+/* ============================================================================
+ * 5. SheetStore (PortalStateKV_v3, backlogState_v3, statusMonitor_v3)
+ * ============================================================================ */
+var SheetStore = (function () {
+  var KV_HEADERS = ["dashboardId", "key", "updatedAt", "deviceId", "json"];
+
+  function getOrCreateSheet(sheetName, headers) {
+    var ss = V3Config.getSpreadsheet();
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+      if (headers && headers.length) {
+        sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      }
+    }
+    return sheet;
+  }
+
+  function toNum(v) {
+    if (typeof v === "number" && isFinite(v)) return v;
+    var n = Number(v);
+    return isFinite(n) ? n : 0;
+  }
+
+  function safeParse(s) {
+    try { return s ? JSON.parse(s) : null; } catch (_) { return null; }
+  }
+
+  function readKvState(dashboardId) {
+    var sheet = getOrCreateSheet(V3Config.SHEETS.kv, KV_HEADERS);
+    var values = sheet.getDataRange().getValues();
+    if (values.length <= 1) return null;
+
+    var state = { __meta: { updatedAt: 0, deviceId: "server", keys: {}, dataset: "v3" } };
+    var found = false;
+    var maxUpdatedAt = 0;
+
+    for (var i = 1; i < values.length; i++) {
+      var rowDash = String(values[i][0] || "").trim();
+      var key = String(values[i][1] || "").trim();
+      var updatedAt = toNum(values[i][2]);
+      var deviceId = String(values[i][3] || "").trim();
+      var rawJson = String(values[i][4] || "").trim();
+
+      if (rowDash !== dashboardId || !key) continue;
+      found = true;
+
+      state[key] = safeParse(rawJson);
+      state.__meta.keys[key] = { updatedAt: updatedAt, deviceId: deviceId || "server" };
+      if (updatedAt > maxUpdatedAt) maxUpdatedAt = updatedAt;
+    }
+
+    if (!found) return null;
+    state.__meta.updatedAt = maxUpdatedAt || Date.now();
+    return state;
+  }
+
+  function readKvKey(dashboardId, key) {
+    var sheet = getOrCreateSheet(V3Config.SHEETS.kv, KV_HEADERS);
+    var values = sheet.getDataRange().getValues();
+    for (var i = 1; i < values.length; i++) {
+      var rowDash = String(values[i][0] || "").trim();
+      var rowKey = String(values[i][1] || "").trim();
+      if (rowDash === dashboardId && rowKey === key) {
+        return {
+          ok: true,
+          key: key,
+          value: safeParse(String(values[i][4] || "")),
+          updatedAt: toNum(values[i][2]),
+          deviceId: String(values[i][3] || "") || "unknown"
+        };
+      }
+    }
+    return { ok: true, key: key, value: null, updatedAt: 0, deviceId: "server" };
+  }
+
+  function upsertKvEntries(dashboardId, entries) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return { ok: false, error: "busy_lock_timeout" };
+    }
+    try {
+      var sheet = getOrCreateSheet(V3Config.SHEETS.kv, KV_HEADERS);
+      var values = sheet.getDataRange().getValues();
+      var rowByKey = {};
+
+      for (var i = 1; i < values.length; i++) {
+        var rowDash = String(values[i][0] || "").trim();
+        var rowKey = String(values[i][1] || "").trim();
+        if (rowDash === dashboardId && rowKey) {
+          rowByKey[rowKey] = i;
+        }
+      }
+
+      var applied = 0;
+      var skippedOlder = 0;
+      var updated = 0;
+      var appended = 0;
+
+      Object.keys(entries).forEach(function (key) {
+        if (!key || key === "__meta") return;
+        var entry = entries[key];
+        var t = toNum(entry.updatedAt) || Date.now();
+        var deviceId = String(entry.deviceId || "client");
+        var jsonStr = JSON.stringify(entry.value !== undefined ? entry.value : null);
+
+        var idx = rowByKey[key];
+        if (idx === undefined) {
+          sheet.appendRow([dashboardId, key, t, deviceId, jsonStr]);
+          appended++;
+          applied++;
+          return;
+        }
+
+        var existingT = toNum(values[idx][2]);
+        if (t < existingT) {
+          skippedOlder++;
+          return;
+        }
+
+        sheet.getRange(idx + 1, 1, 1, KV_HEADERS.length).setValues([[dashboardId, key, t, deviceId, jsonStr]]);
+        updated++;
+        applied++;
+      });
+
+      return { ok: true, applied: applied, skippedOlder: skippedOlder, updated: updated, appended: appended };
+    } finally {
+      try { lock.releaseLock(); } catch (_) {}
+    }
+  }
+
+  function setKvState(dashboardId, stateObj) {
+    var meta = (stateObj && stateObj.__meta) || {};
+    var metaKeys = (meta && meta.keys) || {};
+    var defaultUpdatedAt = toNum(meta.updatedAt) || Date.now();
+    var defaultDeviceId = String(meta.deviceId || "client");
+
+    var entries = {};
+    Object.keys(stateObj || {}).forEach(function (key) {
+      if (key === "__meta") return;
+      var ks = metaKeys[key] || {};
+      entries[key] = {
+        value: stateObj[key],
+        updatedAt: toNum(ks.updatedAt) || defaultUpdatedAt,
+        deviceId: String(ks.deviceId || defaultDeviceId)
+      };
+    });
+
+    return upsertKvEntries(dashboardId, entries);
+  }
+
+  function patchKvState(dashboardId, patchPayload) {
+    var keysObj = {};
+    if (patchPayload && patchPayload.keys && typeof patchPayload.keys === "object") {
+      keysObj = patchPayload.keys;
+    } else if (patchPayload && typeof patchPayload === "object") {
+      var meta = patchPayload.__meta || {};
+      var metaKeys = meta.keys || {};
+      Object.keys(patchPayload).forEach(function (k) {
+        if (k === "__meta") return;
+        var ks = metaKeys[k] || {};
+        keysObj[k] = {
+          value: patchPayload[k],
+          updatedAt: toNum(ks.updatedAt || meta.updatedAt) || Date.now(),
+          deviceId: String(ks.deviceId || meta.deviceId || "client")
+        };
+      });
+    }
+
+    return upsertKvEntries(dashboardId, keysObj);
+  }
+
+  function toDisplayValue(v) {
+    return (v instanceof Date) ? v.toISOString() : v;
+  }
+
+  function readBacklog(limit) {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.backlog);
+    if (!sheet) return { ok: false, error: "Missing sheet: " + V3Config.SHEETS.backlog };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: [], items: [] };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [] };
+
+    var headersLower = headers.map(function (h) { return h.toLowerCase(); });
+    var taskCol = -1;
+    var descCol = -1;
+    ["task", "task #", "task#", "task number", "tasknumber", "task id", "taskid", "id", "#"].some(function (cand) {
+      var idx = headersLower.indexOf(cand);
+      if (idx !== -1) { taskCol = idx; return true; }
+      return false;
+    });
+    ["description", "desc", "details", "task description"].some(function (cand) {
+      var idx = headersLower.indexOf(cand);
+      if (idx !== -1) { descCol = idx; return true; }
+      return false;
+    });
+    if (taskCol === -1) taskCol = 0;
+    if (descCol === -1) descCol = 1;
+
+    var max = Math.min(values.length - 1, Math.max(1, limit || 200));
+    var items = [];
+    for (var r = 1; r < values.length && items.length < max; r++) {
+      var row = values[r] || [];
+      var hasAny = row.some(function (cell) { return String(cell !== null && cell !== undefined ? cell : "").trim() !== ""; });
+      if (!hasAny) continue;
+
+      var obj = {};
+      for (var c = 0; c < headers.length; c++) {
+        obj[headers[c]] = toDisplayValue(row[c]);
+      }
+      obj.task = String(row[taskCol] !== null && row[taskCol] !== undefined ? row[taskCol] : "").trim();
+      obj.description = String(row[descCol] !== null && row[descCol] !== undefined ? row[descCol] : "").trim();
+      items.push(obj);
+    }
+
+    return { ok: true, columns: headers, items: items };
+  }
+
+  function readStatusMonitor() {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.status);
+    if (!sheet) return { ok: false, error: "Missing sheet: " + V3Config.SHEETS.status };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: [], items: [] };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [] };
+
+    var items = [];
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r] || [];
+      var hasAny = row.some(function (cell) { return String(cell !== null && cell !== undefined ? cell : "").trim() !== ""; });
+      if (!hasAny) continue;
+
+      var obj = {};
+      for (var c = 0; c < headers.length; c++) {
+        obj[headers[c]] = toDisplayValue(row[c]);
+      }
+      items.push(obj);
+    }
+
+    items.sort(function (a, b) {
+      var aOpen = String(a.operationalStatus || "").toLowerCase().trim() !== "up";
+      var bOpen = String(b.operationalStatus || "").toLowerCase().trim() !== "up";
+      if (aOpen !== bOpen) return aOpen ? -1 : 1;
+      var at = Date.parse(a.escalatedAt || a.emailReceivedAt || "") || 0;
+      var bt = Date.parse(b.escalatedAt || b.emailReceivedAt || "") || 0;
+      return bt - at;
+    });
+
+    return { ok: true, columns: headers, items: items };
+  }
+
+  function replaceTableRows(sheetName, headers, rowArrays) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      throw new Error("busy_lock_timeout");
+    }
+    try {
+      var sheet = getOrCreateSheet(sheetName, headers);
+      sheet.clearContents();
+      var output = [headers].concat(rowArrays || []);
+      sheet.getRange(1, 1, output.length, headers.length).setValues(output);
+      return { ok: true, rowCount: (rowArrays || []).length };
+    } finally {
+      try { lock.releaseLock(); } catch (_) {}
+    }
+  }
+
+  return {
+    readKvState: readKvState,
+    readKvKey: readKvKey,
+    setKvState: setKvState,
+    patchKvState: patchKvState,
+    readBacklog: readBacklog,
+    readStatusMonitor: readStatusMonitor,
+    replaceTableRows: replaceTableRows
+  };
+})();
+
+/* ============================================================================
+ * 6. BacklogSync (isolated eFactoryPro OData -> backlogState_v3)
+ *    Reads real nested OData structure: raw.obj, obj.gridproperties.assignedentity, obj.gridproperties.workorder
+ * ============================================================================ */
+var BacklogSync = (function () {
+  var MODULE_NAME = "backlog";
+  var HEADERS = [
+    "WO", "Task Number", "Description", "Task Type", "Created",
+    "Asset Description", "First Name", "Last Name", "Status",
+    "Asset ID", "Priority", "Site"
+  ];
+
+  function isClosedOrCanceled(raw) {
+    var o = (raw && raw.obj) ? raw.obj : (raw || {});
+    var gp = o.gridproperties || {};
+    var wo = gp.workorder || {};
+    var st = String(o.status || wo.status || "").trim().toLowerCase();
+    return st === "closed" || st === "canceled" || st === "cancelled" || st === "complete" || st === "completed";
+  }
+
+  function isBacklogCandidate(raw) {
+    var meta = (raw && raw.meta) || {};
+    if (meta.isDeleted) return false;
+    if (isClosedOrCanceled(raw)) return false;
+    var o = (raw && raw.obj) ? raw.obj : (raw || {});
+    // Keep non-PM/corrective or backlog-flagged tasks; if statusreason indicates backlog/parts/planning include non-routine PM too if flagged
+    var oType = String(o.type || "").trim().toLowerCase();
+    var sr = String(o.statusreason || "").trim().toLowerCase();
+    if (oType === "pm" && sr === "ready for scheduling") return false;
+    return true;
+  }
+
+  function mapBacklogItem(raw) {
+    var r = raw || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    var taskNum = HttpClient.pick(o, ["displayid"]) || HttpClient.pick(gp, ["displayidnumber"]) || HttpClient.pick(r, ["displayid", "id"]);
+    var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["workorderid"]);
+    var statusText = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; }).join(" — ");
+
+    return [
+      woNum,
+      taskNum,
+      HttpClient.pick(o, ["description"]),
+      HttpClient.pick(wo, ["type"]) || HttpClient.pick(o, ["type"]),
+      HttpClient.pick(o, ["createddt"]) || HttpClient.pick(wo, ["createddt"]),
+      HttpClient.pick(ae, ["description"]),
+      HttpClient.pick(wo, ["requestorfirstname"]),
+      HttpClient.pick(wo, ["requestorlastname"]),
+      statusText || HttpClient.pick(wo, ["status"]),
+      HttpClient.pick(ae, ["secondaryid", "displayid"]),
+      HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
+      HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"])
+    ];
+  }
+
+  function syncBacklog() {
+    var result;
+    try {
+      var res = HttpClient.fetchODataTasks({ maxPages: 7 });
+      if (!res.ok) {
+        result = res;
+      } else {
+        var allRows = res.rows || [];
+        var filtered = allRows.filter(isBacklogCandidate);
+        // Fallback: if every fetched row was a scheduled PM, keep open non-deleted tasks so backlog isn't empty during setup
+        var chosen = filtered.length ? filtered : allRows.filter(function (r) { return !isClosedOrCanceled(r); });
+        var rows = chosen.map(mapBacklogItem);
+        SheetStore.replaceTableRows(V3Config.SHEETS.backlog, HEADERS, rows);
+        result = { ok: true, httpStatus: res.httpStatus, recordCount: rows.length };
+      }
+    } catch (err) {
+      result = {
+        ok: false,
+        httpStatus: 0,
+        authError: false,
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+
+    try { SyncHealth.recordModuleHealth(MODULE_NAME, result); } catch (_) {}
+    return result;
+  }
+
+  return { HEADERS: HEADERS, syncBacklog: syncBacklog };
+})();
+
+/* ============================================================================
+ * 7. StatusSync (isolated eFactoryPro OData -> statusMonitor_v3)
+ * ============================================================================ */
+var StatusSync = (function () {
+  var MODULE_NAME = "statusMonitor";
+  var HEADERS = [
+    "workOrderNumber", "equipmentId", "assetId", "assetDescription", "site",
+    "subLocation", "bldgLocation", "operationalStatus", "workOrderStatus",
+    "workOrderDescription", "equipmentCriticality", "workOrderPriority",
+    "workOrderType", "taskTemplate", "workOrderDateTime", "escalatedAt",
+    "malfunctionStart", "malfunctionStop", "assignedTechnician", "notes",
+    "eventMonitorName", "eventMonitorDescription", "subject", "emailReceivedAt",
+    "firstSeenAt", "lastUpdatedAt", "resolvedAt", "processedMessageId", "processedThreadId"
+  ];
+
+  function titleStatus(raw) {
+    var s = String(raw || "").trim().toLowerCase();
+    if (s === "down") return "Down";
+    if (s === "reduced") return "Reduced";
+    if (s === "up") return "Up";
+    return raw ? String(raw) : "";
+  }
+
+  function isRelevantStatusRow(mapped) {
+    var op = String(mapped[7] || "").trim().toLowerCase();
+    var ws = String(mapped[8] || "").trim().toLowerCase();
+    var resolved = String(mapped[26] || "").trim();
+    return op === "down" || op === "reduced" || ws === "complete" || ws === "completed" || Boolean(resolved);
+  }
+
+  function mapStatusItem(raw, nowIso) {
+    var r = raw || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    var opStatus = titleStatus(HttpClient.pick(ae, ["operatingstatus"]) || HttpClient.pick(gp, ["malfunctiontype"]));
+    var woStatus = HttpClient.pick(wo, ["status"]) || HttpClient.pick(o, ["status"]);
+    var resolvedAt = "";
+
+    return [
+      HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["displayid"]),
+      HttpClient.pick(ae, ["displayid"]),
+      HttpClient.pick(ae, ["secondaryid"]),
+      HttpClient.pick(ae, ["description"]),
+      HttpClient.pick(r, ["partition_key"]) || HttpClient.pick(gp, ["teamname"]),
+      HttpClient.pick(ae, ["sublocationname"]),
+      HttpClient.pick(ae, ["buildinglocation"]),
+      opStatus,
+      woStatus,
+      HttpClient.pick(o, ["description"]),
+      HttpClient.pick(ae, ["criticality"]),
+      HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
+      HttpClient.pick(wo, ["type"]) || HttpClient.pick(o, ["type"]),
+      HttpClient.pick(gp, ["jobplandisplayid"]),
+      HttpClient.pick(wo, ["createddt"]) || HttpClient.pick(o, ["createddt"]),
+      HttpClient.pick(o, ["modifieddt"]) || HttpClient.pick(o, ["createddt"]),
+      "",
+      "",
+      "",
+      HttpClient.pick(o, ["statusreason"]),
+      "eFactoryPro OData", "", "", "",
+      HttpClient.pick(o, ["createddt"]) || nowIso,
+      nowIso,
+      resolvedAt,
+      "", ""
+    ];
+  }
+
+  function syncStatusMonitor() {
+    var result;
+    try {
+      var res = HttpClient.fetchODataTasks({ maxPages: 7 });
+      if (!res.ok) {
+        result = res;
+      } else {
+        var nowIso = new Date().toISOString();
+        var mappedAll = (res.rows || []).map(function (it) { return mapStatusItem(it, nowIso); });
+        var filtered = mappedAll.filter(isRelevantStatusRow);
+        SheetStore.replaceTableRows(V3Config.SHEETS.status, HEADERS, filtered);
+        result = { ok: true, httpStatus: res.httpStatus, recordCount: filtered.length };
+      }
+    } catch (err) {
+      result = {
+        ok: false,
+        httpStatus: 0,
+        authError: false,
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+
+    try { SyncHealth.recordModuleHealth(MODULE_NAME, result); } catch (_) {}
+    return result;
+  }
+
+  return { HEADERS: HEADERS, syncStatusMonitor: syncStatusMonitor };
+})();
+
+/* ============================================================================
+ * 8. Router & Scheduled Trigger Entrypoints
+ * ============================================================================ */
+function jsonOut(obj, callbackName) {
+  var json = JSON.stringify(obj);
+  if (callbackName && /^[A-Za-z0-9_.$]+$/.test(callbackName)) {
+    return ContentService
+      .createTextOutput(callbackName + "(" + json + ");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return ContentService
+    .createTextOutput(json)
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function textOut(msg) {
+  return ContentService
+    .createTextOutput(String(msg || ""))
+    .setMimeType(ContentService.MimeType.TEXT);
+}
+
+function isAuthorized(tokenParam) {
+  var expected = V3Config.getProp(V3Config.PROP_KEYS.portalToken, "");
+  if (!expected) return false;
+  return String(tokenParam || "").trim() === expected;
+}
+
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  var cb = p.callback ? String(p.callback).trim() : "";
+
+  if (!isAuthorized(p.token)) {
+    return cb ? jsonOut({ ok: false, error: "Unauthorized" }, cb) : textOut("Unauthorized");
+  }
+
+  var action = String(p.action || "get").trim().toLowerCase();
+  var dashboardId = String(p.dashboardId || "ats-portal-v3").trim();
+
+  try {
+    if (action === "get") {
+      return jsonOut({ ok: true, state: SheetStore.readKvState(dashboardId) }, cb);
+    }
+    if (action === "getkey") {
+      var key = String(p.key || "").trim();
+      if (!key) return jsonOut({ ok: false, error: "Missing key" }, cb);
+      return jsonOut(SheetStore.readKvKey(dashboardId, key), cb);
+    }
+    if (action === "backlog") {
+      var limit = parseInt(String(p.limit || "200"), 10);
+      if (isNaN(limit) || limit < 1) limit = 200;
+      return jsonOut(SheetStore.readBacklog(limit), cb);
+    }
+    if (action === "status" || action === "status_get") {
+      return jsonOut(SheetStore.readStatusMonitor(), cb);
+    }
+    if (action === "sync_health") {
+      return jsonOut({
+        ok: true,
+        tokenStatus: TokenService.getTokenStatus(),
+        odataConfig: V3Config.getODataConfig(),
+        modules: SyncHealth.readAllModuleHealth()
+      }, cb);
+    }
+    if (action === "token_status") {
+      return jsonOut({ ok: true, tokenStatus: TokenService.getTokenStatus() }, cb);
+    }
+    if (action === "efp_config_get") {
+      return jsonOut({
+        ok: true,
+        odataConfig: V3Config.getODataConfig(),
+        tokenStatus: TokenService.getTokenStatus()
+      }, cb);
+    }
+    if (action === "efp_probe") {
+      return jsonOut(HttpClient.probeOData(), cb);
+    }
+    return jsonOut({ ok: false, error: "Unknown action: " + action }, cb);
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) }, cb);
+  }
+}
+
+function doPost(e) {
+  var p = (e && e.parameter) || {};
+  if (!isAuthorized(p.token)) {
+    return textOut("Unauthorized");
+  }
+
+  var action = String(p.action || "set").trim().toLowerCase();
+  var dashboardId = String(p.dashboardId || "ats-portal-v3").trim();
+
+  try {
+    if (action === "set") {
+      var stateObj = p.payload ? JSON.parse(p.payload) : {};
+      return jsonOut(SheetStore.setKvState(dashboardId, stateObj));
+    }
+    if (action === "patch") {
+      var patchObj = p.payload ? JSON.parse(p.payload) : {};
+      return jsonOut(SheetStore.patchKvState(dashboardId, patchObj));
+    }
+    if (action === "token_set") {
+      var tokenBody = p.payload ? JSON.parse(p.payload) : {};
+      var status = TokenService.setBearerToken(tokenBody.bearerToken || p.bearerToken || "");
+      return jsonOut({ ok: true, tokenStatus: status });
+    }
+    if (action === "token_clear") {
+      return jsonOut({ ok: true, tokenStatus: TokenService.clearBearerToken() });
+    }
+    if (action === "efp_config_set") {
+      var cfgBody = p.payload ? JSON.parse(p.payload) : {};
+      var savedCfg = V3Config.setODataConfig(cfgBody);
+      var tokenStatus = TokenService.getTokenStatus();
+      if (cfgBody.bearerToken && String(cfgBody.bearerToken).trim()) {
+        tokenStatus = TokenService.setBearerToken(cfgBody.bearerToken);
+      }
+      return jsonOut({ ok: true, odataConfig: savedCfg, tokenStatus: tokenStatus });
+    }
+    if (action === "sync_now") {
+      var payloadBody = p.payload ? JSON.parse(p.payload) : {};
+      var target = String(payloadBody.module || p.module || "all").trim().toLowerCase();
+      var results = {};
+      if (target === "all" || target === "backlog") {
+        results.backlog = BacklogSync.syncBacklog();
+      }
+      if (target === "all" || target === "status" || target === "statusmonitor") {
+        results.statusMonitor = StatusSync.syncStatusMonitor();
+      }
+      return jsonOut({
+        ok: true,
+        tokenStatus: TokenService.getTokenStatus(),
+        modules: SyncHealth.readAllModuleHealth(),
+        results: results
+      });
+    }
+    return jsonOut({ ok: false, error: "Unknown action: " + action });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function scheduledBacklogSync() {
+  return BacklogSync.syncBacklog();
+}
+
+function scheduledStatusSync() {
+  return StatusSync.syncStatusMonitor();
+}
+
+function scheduledSyncAll() {
+  return {
+    backlog: BacklogSync.syncBacklog(),
+    statusMonitor: StatusSync.syncStatusMonitor()
+  };
+}
