@@ -1011,6 +1011,11 @@ body{
   color: var(--goodText);
   border-color: var(--goodBorder);
 }
+.backlogStatusPill.backlogStatus-complete{
+  background: #0d2236;
+  color: #b5e3ff;
+  border-color: #2c6c9e;
+}
 
 .backlogToggle{
   width: 28px;
