@@ -829,7 +829,11 @@ var SheetStore = (function () {
 
 /* ============================================================================
  * 6. BacklogSync (isolated eFactoryPro OData -> backlogState_v3)
- *    Reads real nested OData structure: raw.obj, obj.gridproperties.assignedentity, obj.gridproperties.workorder
+ *    Filters:
+ *      1) Status NOT IN (Canceled, Reviewed, Canceled-Reviewed, Completed, Closed)
+ *      2) Task Type != PM
+ *      3) Sublocation contains "200"
+ *      4) Description does NOT start with ACI, PdM, or MHM
  * ============================================================================ */
 var BacklogSync = (function () {
   var MODULE_NAME = "backlog";
@@ -839,23 +843,73 @@ var BacklogSync = (function () {
     "Asset ID", "Priority", "Site"
   ];
 
+  var EXCLUDED_STATUSES = {
+    "closed": true,
+    "canceled": true,
+    "cancelled": true,
+    "reviewed": true,
+    "canceled-reviewed": true,
+    "cancelled-reviewed": true,
+    "canceledreviewed": true,
+    "cancelledreviewed": true,
+    "complete": true,
+    "completed": true
+  };
+
+  var EXCLUDED_DESC_PREFIXES = ["aci", "pdm", "mhm"];
+
+  function isExcludedStatusValue(val) {
+    var s = String(val || "").trim().toLowerCase().replace(/\s*-\s*/g, "-");
+    if (!s) return false;
+    if (EXCLUDED_STATUSES[s]) return true;
+    var compact = s.replace(/[\s-]+/g, "");
+    return Boolean(EXCLUDED_STATUSES[compact]);
+  }
+
   function isClosedOrCanceled(raw) {
     var o = (raw && raw.obj) ? raw.obj : (raw || {});
     var gp = o.gridproperties || {};
     var wo = gp.workorder || {};
-    var st = String(o.status || wo.status || "").trim().toLowerCase();
-    return st === "closed" || st === "canceled" || st === "cancelled" || st === "complete" || st === "completed";
+    return isExcludedStatusValue(o.status) || isExcludedStatusValue(wo.status);
+  }
+
+  function matchesSublocation200(o, ae) {
+    var subLoc = String(HttpClient.pick(ae, ["sublocationname"]) || "").trim();
+    if (subLoc) {
+      return subLoc.toLowerCase().indexOf("200") !== -1;
+    }
+    var assignedType = String(o.assignedentitytype || "").trim().toLowerCase();
+    if (assignedType === "sublocation") {
+      var fallbackLoc = String(HttpClient.pick(ae, ["description", "displayid", "secondaryid"]) || "").trim();
+      return fallbackLoc.toLowerCase().indexOf("200") !== -1;
+    }
+    return false;
   }
 
   function isBacklogCandidate(raw) {
     var meta = (raw && raw.meta) || {};
     if (meta.isDeleted) return false;
     if (isClosedOrCanceled(raw)) return false;
+
     var o = (raw && raw.obj) ? raw.obj : (raw || {});
-    // Keep non-PM/corrective or backlog-flagged tasks; if statusreason indicates backlog/parts/planning include non-routine PM too if flagged
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    // Rule 2: Task Type != PM
     var oType = String(o.type || "").trim().toLowerCase();
-    var sr = String(o.statusreason || "").trim().toLowerCase();
-    if (oType === "pm" && sr === "ready for scheduling") return false;
+    var woType = String(wo.type || "").trim().toLowerCase();
+    if (oType === "pm" || (!oType && woType === "pm")) return false;
+
+    // Rule 3: Sublocation contains "200"
+    if (!matchesSublocation200(o, ae)) return false;
+
+    // Rule 4: Description does not start with ACI, PdM, or MHM
+    var desc = String(HttpClient.pick(o, ["description"]) || "").trim().toLowerCase();
+    for (var i = 0; i < EXCLUDED_DESC_PREFIXES.length; i++) {
+      if (desc.indexOf(EXCLUDED_DESC_PREFIXES[i]) === 0) return false;
+    }
+
     return true;
   }
 
@@ -869,12 +923,13 @@ var BacklogSync = (function () {
     var taskNum = HttpClient.pick(o, ["displayid"]) || HttpClient.pick(gp, ["displayidnumber"]) || HttpClient.pick(r, ["displayid", "id"]);
     var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["workorderid"]);
     var statusText = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; }).join(" — ");
+    var taskType = String(HttpClient.pick(o, ["type"]) || HttpClient.pick(wo, ["type"]) || "").trim().toUpperCase();
 
     return [
       woNum,
       taskNum,
       HttpClient.pick(o, ["description"]),
-      HttpClient.pick(wo, ["type"]) || HttpClient.pick(o, ["type"]),
+      taskType,
       HttpClient.pick(o, ["createddt"]) || HttpClient.pick(wo, ["createddt"]),
       HttpClient.pick(ae, ["description"]),
       HttpClient.pick(wo, ["requestorfirstname"]),
@@ -889,14 +944,12 @@ var BacklogSync = (function () {
   function syncBacklog() {
     var result;
     try {
-      var res = HttpClient.fetchODataTasks({ maxPages: 7 });
+      var res = HttpClient.fetchODataTasks({ maxPages: 15 });
       if (!res.ok) {
         result = res;
       } else {
         var allRows = res.rows || [];
-        var filtered = allRows.filter(isBacklogCandidate);
-        // Fallback: if every fetched row was a scheduled PM, keep open non-deleted tasks so backlog isn't empty during setup
-        var chosen = filtered.length ? filtered : allRows.filter(function (r) { return !isClosedOrCanceled(r); });
+        var chosen = allRows.filter(isBacklogCandidate);
         var rows = chosen.map(mapBacklogItem);
         SheetStore.replaceTableRows(V3Config.SHEETS.backlog, HEADERS, rows);
         result = { ok: true, httpStatus: res.httpStatus, recordCount: rows.length };
