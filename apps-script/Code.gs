@@ -1064,6 +1064,19 @@ var BacklogSync = (function () {
       } else {
         var allRows = res.rows || [];
         var chosen = allRows.filter(isBacklogCandidate);
+        // Sort oldest-first (ascending by Created timestamp, tie-break by task displayidnumber)
+        chosen.sort(function (a, b) {
+          var oa = (a && a.obj) ? a.obj : (a || {});
+          var ob = (b && b.obj) ? b.obj : (b || {});
+          var woa = (oa.gridproperties && oa.gridproperties.workorder) || {};
+          var wob = (ob.gridproperties && ob.gridproperties.workorder) || {};
+          var ta = Date.parse(oa.createddt || woa.createddt || "") || 0;
+          var tb = Date.parse(ob.createddt || wob.createddt || "") || 0;
+          if (ta !== tb) return ta - tb;
+          var na = Number(oa.displayid || (oa.gridproperties && oa.gridproperties.displayidnumber) || 0) || 0;
+          var nb = Number(ob.displayid || (ob.gridproperties && ob.gridproperties.displayidnumber) || 0) || 0;
+          return na - nb;
+        });
         var rows = chosen.map(mapBacklogItem);
         var writeRes = SheetStore.replaceTableRowsIfChanged(
           V3Config.SHEETS.backlog,
