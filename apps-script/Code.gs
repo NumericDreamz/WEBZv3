@@ -1051,9 +1051,9 @@ var BacklogSync = (function () {
     var result;
     try {
       // Try filtering out PM tasks server-side first for fast single-page sync; fall back if OData rejects ne
-      var res = HttpClient.fetchODataTasks({ maxPages: 15, top: 250, extraFilter: "obj/type ne 'pm'" });
+      var res = HttpClient.fetchODataTasks({ maxPages: 15, top: 100, extraFilter: "obj/type ne 'pm'" });
       if (!res.ok && !res.authError && res.httpStatus === 400) {
-        res = HttpClient.fetchODataTasks({ maxPages: 15, top: 250 });
+        res = HttpClient.fetchODataTasks({ maxPages: 15, top: 100 });
       }
       if (!res.ok) {
         result = res;
