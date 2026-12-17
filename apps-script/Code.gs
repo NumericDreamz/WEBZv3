@@ -476,11 +476,63 @@ var HttpClient = (function () {
     };
   }
 
+  function fetchJsonBatch(urls, extraHeaders) {
+    var results = {};
+    var token = TokenService.getBearerToken();
+    if (!token || !Array.isArray(urls) || !urls.length) return results;
+
+    var baseHeaders = {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/json, text/plain, */*",
+      "Origin": "https://work.efactorypro.com",
+      "Referer": "https://work.efactorypro.com/"
+    };
+    if (extraHeaders && typeof extraHeaders === "object") {
+      Object.keys(extraHeaders).forEach(function (k) { baseHeaders[k] = extraHeaders[k]; });
+    }
+
+    var chunkSize = 25;
+    for (var start = 0; start < urls.length; start += chunkSize) {
+      var slice = urls.slice(start, start + chunkSize);
+      var reqs = [];
+      var reqUrls = [];
+      for (var i = 0; i < slice.length; i++) {
+        var u = String(slice[i] || "").trim();
+        if (!u || !/^https:\/\/([a-z0-9-]+\.)*efactorypro\.com\//i.test(u)) continue;
+        reqs.push({
+          url: u,
+          method: "get",
+          headers: baseHeaders,
+          muteHttpExceptions: true,
+          followRedirects: true
+        });
+        reqUrls.push(u);
+      }
+      if (!reqs.length) continue;
+
+      try {
+        var responses = UrlFetchApp.fetchAll(reqs);
+        for (var j = 0; j < responses.length; j++) {
+          var res = responses[j];
+          var code = res.getResponseCode();
+          if (code >= 200 && code < 300) {
+            try {
+              results[reqUrls[j]] = JSON.parse(res.getContentText() || "{}");
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    return results;
+  }
+
   return {
     pick: pick,
     buildODataUrl: buildODataUrl,
     extractRows: extractRows,
     getJson: getJson,
+    fetchJsonBatch: fetchJsonBatch,
     fetchODataCollection: fetchODataCollection,
     fetchODataTasks: fetchODataTasks,
     fetchSiteAssets: fetchSiteAssets,
@@ -934,19 +986,26 @@ var SheetStore = (function () {
 })();
 
 /* ============================================================================
- * 6. BacklogSync (isolated eFactoryPro OData -> backlogState_v3)
+ * 6. BacklogSync (isolated eFactoryPro OData + /children -> backlogState_v3)
  *    Filters:
  *      1) Status NOT IN (Canceled, Reviewed, Canceled-Reviewed, Completed, Closed)
+ *         — PLUS keeps tasks closed during the current work week (Mon 05:00 CT) flagged "complete"
  *      2) Task Type != PM
  *      3) Sublocation contains "200"
- *      4) Description does NOT start with ACI, PdM, or MHM
+ *      4) Description does NOT start with ACI, PdM, or MHM (even with 0564_/200 prefix)
+ *    Auto Status rules:
+ *      - Completed/Reviewed/Canceled/Canceled-Reviewed -> "complete"
+ *      - Active partneeds where allocated < requested -> "on_order"
+ *      - Active partneeds where allocated >= requested -> "scheduled"
+ *      - No active partneeds + labor or note within 24h -> "in_progress"
+ *      - Otherwise (no active parts, no labor/notes in 24h) -> "awaiting_parts" ("Attention Required")
  * ============================================================================ */
 var BacklogSync = (function () {
   var MODULE_NAME = "backlog";
   var HEADERS = [
     "WO", "Task Number", "Description", "Task Type", "Created",
     "Asset Description", "First Name", "Last Name", "Status",
-    "Asset ID", "Priority", "Site"
+    "Asset ID", "Priority", "Site", "Auto Status"
   ];
 
   var EXCLUDED_STATUSES = {
@@ -992,10 +1051,9 @@ var BacklogSync = (function () {
     return false;
   }
 
-  function isBacklogCandidate(raw) {
+  function isBacklogAreaCandidate(raw) {
     var meta = (raw && raw.meta) || {};
     if (meta.isDeleted) return false;
-    if (isClosedOrCanceled(raw)) return false;
 
     var o = (raw && raw.obj) ? raw.obj : (raw || {});
     var gp = o.gridproperties || {};
@@ -1023,7 +1081,143 @@ var BacklogSync = (function () {
     return true;
   }
 
-  function mapBacklogItem(raw) {
+  function isBacklogCandidate(raw) {
+    if (isClosedOrCanceled(raw)) return false;
+    return isBacklogAreaCandidate(raw);
+  }
+
+  function getWorkWeekStartMs(nowDate) {
+    var now = nowDate || new Date();
+    var dow = parseInt(Utilities.formatDate(now, "America/Chicago", "u"), 10);
+    var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
+    // Keep last week's completed items visible until Monday 05:00 AM CT; clear on first sync >= Mon 05:00 CT
+    var daysBack = (dow === 1 && hour < 5) ? 7 : (dow - 1);
+    var targetDay = new Date(now.getTime() - daysBack * 86400000);
+    var ymd = Utilities.formatDate(targetDay, "America/Chicago", "yyyy-MM-dd");
+    var offset = Utilities.formatDate(targetDay, "America/Chicago", "XXX");
+    return Date.parse(ymd + "T05:00:00" + offset) || 0;
+  }
+
+  function fetchWeeklyClosedTasks(weekStartMs) {
+    try {
+      var siteId = V3Config.getSiteId();
+      var closedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'reviewed') or (obj/status eq 'canceled') or (obj/status eq 'canceled-reviewed'))";
+      var res = HttpClient.fetchODataTasks({
+        maxPages: 2,
+        top: 100,
+        siteFilter: closedFilter,
+        extraFilter: "obj/type ne 'pm'",
+        orderBy: "obj/modifieddt desc"
+      });
+      if (!res.ok && !res.authError && res.httpStatus === 400) {
+        res = HttpClient.fetchODataTasks({
+          maxPages: 2,
+          top: 100,
+          siteFilter: closedFilter,
+          orderBy: "obj/modifieddt desc"
+        });
+      }
+      if (!res || !res.ok || !Array.isArray(res.rows)) return [];
+
+      var kept = [];
+      for (var i = 0; i < res.rows.length; i++) {
+        var r = res.rows[i];
+        if (!isBacklogAreaCandidate(r)) continue;
+        var o = (r && r.obj) ? r.obj : (r || {});
+        var ts = Date.parse(o.modifieddt || o.completeddt || o.createddt || "") || 0;
+        if (ts >= weekStartMs) {
+          kept.push(r);
+        }
+      }
+      return kept;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function computeAutoStatus(rawTask, children, nowMs) {
+    if (isClosedOrCanceled(rawTask)) {
+      return "complete";
+    }
+
+    var o = (rawTask && rawTask.obj) ? rawTask.obj : (rawTask || {});
+    var gp = o.gridproperties || {};
+    var ch = (children && typeof children === "object") ? children : null;
+
+    // 1. Check active partneeds
+    var rawParts = (ch && Array.isArray(ch.partneeds)) ? ch.partneeds : [];
+    var activeParts = [];
+    for (var i = 0; i < rawParts.length; i++) {
+      var pn = rawParts[i] || {};
+      if (pn.meta && pn.meta.isDeleted) continue;
+      var po = (pn.obj && typeof pn.obj === "object") ? pn.obj : {};
+      var pnStatus = String(po.status || "").trim().toLowerCase();
+      if (pnStatus === "canceled" || pnStatus === "cancelled") continue;
+      var qtyObj = (po.quantity && typeof po.quantity === "object") ? po.quantity : {};
+      var requested = Number(qtyObj.requested || 0) || 0;
+      if (requested <= 0) continue;
+
+      var allocs = Array.isArray(qtyObj.allocations) ? qtyObj.allocations : [];
+      var allocSum = 0;
+      for (var a = 0; a < allocs.length; a++) {
+        allocSum += Number((allocs[a] && allocs[a].quantity) || 0) || 0;
+      }
+      var issued = Number(qtyObj.issued || 0) || 0;
+      var covered = Math.max(allocSum, issued);
+      activeParts.push({ requested: requested, allocated: covered });
+    }
+
+    if (activeParts.length > 0) {
+      for (var p = 0; p < activeParts.length; p++) {
+        if (activeParts[p].allocated < activeParts[p].requested) {
+          return "on_order";
+        }
+      }
+      return "scheduled";
+    }
+
+    // 2. No active parts on order -> inspect labor entries and notes within the past 24 hours
+    var cutoff24h = nowMs - (24 * 60 * 60 * 1000);
+    var hasRecentLabor = false;
+    var hasRecentNote = false;
+
+    if (ch) {
+      var laborArr = Array.isArray(ch.labor) ? ch.labor : [];
+      for (var l = 0; l < laborArr.length; l++) {
+        var lab = laborArr[l] || {};
+        if (lab.meta && lab.meta.isDeleted) continue;
+        var lo = (lab.obj && typeof lab.obj === "object") ? lab.obj : {};
+        var lTs = Date.parse(lo.enddt || lo.modifieddt || lo.createddt || lo.startdt || "") || 0;
+        if (lTs >= cutoff24h) {
+          hasRecentLabor = true;
+          break;
+        }
+      }
+
+      var notesArr = Array.isArray(ch.notes) ? ch.notes : [];
+      for (var n = 0; n < notesArr.length; n++) {
+        var note = notesArr[n] || {};
+        if (note.meta && note.meta.isDeleted) continue;
+        var no = (note.obj && typeof note.obj === "object") ? note.obj : {};
+        var nTs = Date.parse(no.modifieddt || no.createddt || "") || 0;
+        if (nTs >= cutoff24h) {
+          hasRecentNote = true;
+          break;
+        }
+      }
+    } else {
+      var lastLaborMs = Date.parse(gp.lastlaborenddate || "") || 0;
+      if (lastLaborMs >= cutoff24h) hasRecentLabor = true;
+    }
+
+    if (hasRecentLabor || hasRecentNote) {
+      return "in_progress";
+    }
+
+    return "awaiting_parts";
+  }
+
+  function mapBacklogItem(raw, autoStatus) {
     var r = raw || {};
     var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
     var gp = o.gridproperties || {};
@@ -1047,7 +1241,8 @@ var BacklogSync = (function () {
       statusText || HttpClient.pick(wo, ["status"]),
       HttpClient.pick(ae, ["secondaryid", "displayid"]),
       HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
-      HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"])
+      HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"]),
+      String(autoStatus || "")
     ];
   }
 
@@ -1062,10 +1257,25 @@ var BacklogSync = (function () {
       if (!res.ok) {
         result = res;
       } else {
+        var nowMs = Date.now();
+        var weekStartMs = getWorkWeekStartMs(new Date(nowMs));
         var allRows = res.rows || [];
-        var chosen = allRows.filter(isBacklogCandidate);
+        var openChosen = allRows.filter(isBacklogCandidate);
+        var closedThisWeek = fetchWeeklyClosedTasks(weekStartMs);
+
+        // Merge open + closed-this-week tasks without duplicates
+        var combined = [];
+        var seenIds = {};
+        openChosen.concat(closedThisWeek).forEach(function (t) {
+          var o = (t && t.obj) ? t.obj : (t || {});
+          var tid = String(t.id || o.id || o.displayid || "").trim().toLowerCase();
+          if (!tid || seenIds[tid]) return;
+          seenIds[tid] = true;
+          combined.push(t);
+        });
+
         // Sort oldest-first (ascending by Created timestamp, tie-break by task displayidnumber)
-        chosen.sort(function (a, b) {
+        combined.sort(function (a, b) {
           var oa = (a && a.obj) ? a.obj : (a || {});
           var ob = (b && b.obj) ? b.obj : (b || {});
           var woa = (oa.gridproperties && oa.gridproperties.workorder) || {};
@@ -1077,7 +1287,30 @@ var BacklogSync = (function () {
           var nb = Number(ob.displayid || (ob.gridproperties && ob.gridproperties.displayidnumber) || 0) || 0;
           return na - nb;
         });
-        var rows = chosen.map(mapBacklogItem);
+
+        // Fetch /children (partneeds, labor, notes) concurrently only for open Backlog items
+        var childUrls = [];
+        var urlByTaskId = {};
+        combined.forEach(function (t) {
+          if (isClosedOrCanceled(t)) return;
+          var o = (t && t.obj) ? t.obj : (t || {});
+          var tid = String(t.id || o.id || "").trim();
+          if (!tid) return;
+          var cUrl = "https://api.ats.k8p.efactorypro.com/tasks/api/tasks/" + encodeURIComponent(tid) + "/children";
+          childUrls.push(cUrl);
+          urlByTaskId[tid.toLowerCase()] = cUrl;
+        });
+        var childrenByUrl = HttpClient.fetchJsonBatch(childUrls);
+
+        var rows = combined.map(function (t) {
+          var o = (t && t.obj) ? t.obj : (t || {});
+          var tid = String(t.id || o.id || "").trim().toLowerCase();
+          var cUrl = urlByTaskId[tid] || "";
+          var children = cUrl ? (childrenByUrl[cUrl] || null) : null;
+          var autoStatus = computeAutoStatus(t, children, nowMs);
+          return mapBacklogItem(t, autoStatus);
+        });
+
         var writeRes = SheetStore.replaceTableRowsIfChanged(
           V3Config.SHEETS.backlog,
           HEADERS,
