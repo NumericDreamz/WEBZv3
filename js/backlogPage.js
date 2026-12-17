@@ -8,7 +8,7 @@
   const NOTES_KEY  = "backlog_notes_map_v1";
 
   const STATUS_OPTIONS = [
-    { value: "", label: "(unassigned)" },
+    { value: "", label: "Auto" },
     { value: "awaiting_parts", label: "Attention Required" },
     { value: "in_progress", label: "In Progress" },
     { value: "on_order", label: "On Order" },
@@ -168,12 +168,28 @@
     return String(v);
   }
 
+  function pickAutoStatus(item) {
+    return String(item?.["Auto Status"] ?? item?.autoStatus ?? "").trim();
+  }
+
+  function labelForStatus(st) {
+    const found = STATUS_OPTIONS.find(o => o.value === st);
+    return found ? found.label : "";
+  }
+
+  function resolveEffectiveStatus(item, taskKey, statusMap) {
+    const manual = String(statusMap?.[taskKey] || "").trim();
+    if (manual) return manual;
+    return pickAutoStatus(item);
+  }
+
   function pillFor(status) {
     if (status === "awaiting_parts") return { cls: "backlogStatus-awaiting_parts", text: "Attention Required" };
     if (status === "in_progress")    return { cls: "backlogStatus-in_progress",    text: "In Progress" };
     if (status === "on_order")       return { cls: "backlogStatus-on_order",       text: "On Order" };
     if (status === "contractor")     return { cls: "backlogStatus-contractor",     text: "Contractor" };
     if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Scheduled" };
+    if (status === "complete")       return { cls: "backlogStatus-complete",       text: "Complete" };
     return null;
   }
 
@@ -196,7 +212,8 @@
     ]);
     const ignoreLower = new Set([
       "status",
-      "backlog status"
+      "backlog status",
+      "auto status"
     ]);
 
     let keys = Array.isArray(columns) && columns.length
@@ -247,7 +264,7 @@
     items.forEach((item, idx) => {
       const taskRaw = String(pickTask(item) ?? "").trim();
       const taskKey = taskRaw || ("row_" + idx);
-      const st = String(statusMap[taskKey] || "");
+      const st = resolveEffectiveStatus(item, taskKey, statusMap);
       if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
       else counts[""] += 1;
     });
@@ -366,16 +383,21 @@
       const desc = normalizeText(pickDesc(item));
       const taskKey = taskRaw || ("row_" + idx);
 
-      const status = String(statusMap[taskKey] || "");
+      const manualStatus = String(statusMap[taskKey] || "").trim();
+      const autoStatus = pickAutoStatus(item);
+      const effectiveStatus = manualStatus || autoStatus;
+      const autoLabel = autoStatus ? `Auto (${labelForStatus(autoStatus) || autoStatus})` : "(unassigned)";
 
       const optionsHtml = STATUS_OPTIONS.map(o => {
-        const sel = (o.value === status) ? "selected" : "";
-        return `<option value="${esc(o.value)}" ${sel}>${esc(o.label)}</option>`;
+        const sel = (o.value === manualStatus) ? "selected" : "";
+        const lbl = (o.value === "") ? autoLabel : o.label;
+        return `<option value="${esc(o.value)}" ${sel}>${esc(lbl)}</option>`;
       }).join("");
 
       const row = document.createElement("div");
       row.className = "backlogRow";
       row.dataset.taskKey = taskKey;
+      row.dataset.autoStatus = autoStatus;
 
       row.innerHTML = `
         <div class="backlogRowTop">
@@ -414,7 +436,7 @@
       `;
 
       host.appendChild(row);
-      applyStatusToRow(row, status);
+      applyStatusToRow(row, effectiveStatus);
     });
   }
 
@@ -566,7 +588,8 @@
         else statusMap[taskKey] = value;
 
         safeSave(STATUS_KEY, statusMap);
-        applyStatusToRow(row, value);
+        const effective = value || String(row.dataset.autoStatus || "");
+        applyStatusToRow(row, effective);
         renderDonut(calcSummary(lastItems, statusMap));
       });
     }
