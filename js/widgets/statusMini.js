@@ -315,6 +315,12 @@
     wire(root, state);
     setActive(root, state);
     refresh(root, state, false);
+
+    if (!root.__sminiPollTimer) {
+      root.__sminiPollTimer = setInterval(() => {
+        if (!document.hidden) refresh(root, state, false);
+      }, 60 * 1000);
+    }
   }
 
   window.PortalWidgets.StatusMini = { init };

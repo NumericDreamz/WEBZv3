@@ -390,6 +390,12 @@
       }
 
       await loadAndRender(false);
+
+      if (!slot.__blwPollTimer) {
+        slot.__blwPollTimer = setInterval(() => {
+          if (!document.hidden) loadAndRender(false);
+        }, 5 * 60 * 1000);
+      }
     }
   };
 })();
