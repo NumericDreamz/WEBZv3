@@ -9,22 +9,28 @@
 
   const STATUS_OPTIONS = [
     { value: "", label: "(unassigned)" },
-    { value: "awaiting_parts", label: "Awaiting Parts" },
+    { value: "awaiting_parts", label: "Attention Required" },
+    { value: "in_progress", label: "In Progress" },
     { value: "on_order", label: "On Order" },
+    { value: "contractor", label: "Contractor" },
     { value: "scheduled", label: "Scheduled" },
     { value: "complete", label: "Complete" }
   ];
 
   const STATUS_CLASS_LIST = [
     "status-awaiting_parts",
+    "status-in_progress",
     "status-on_order",
+    "status-contractor",
     "status-scheduled",
     "status-complete"
   ];
 
   const STATUS_ORDER = [
-    { key: "awaiting_parts", label: "Awaiting Parts" },
+    { key: "awaiting_parts", label: "Attention Required" },
+    { key: "in_progress",    label: "In Progress" },
     { key: "on_order",       label: "On Order" },
+    { key: "contractor",     label: "Contractor" },
     { key: "scheduled",      label: "Scheduled" },
     { key: "complete",       label: "Complete" },
     { key: "",               label: "Unassigned" }
@@ -163,8 +169,10 @@
   }
 
   function pillFor(status) {
-    if (status === "awaiting_parts") return { cls: "backlogStatus-awaiting_parts", text: "Awaiting Parts" };
+    if (status === "awaiting_parts") return { cls: "backlogStatus-awaiting_parts", text: "Attention Required" };
+    if (status === "in_progress")    return { cls: "backlogStatus-in_progress",    text: "In Progress" };
     if (status === "on_order")       return { cls: "backlogStatus-on_order",       text: "On Order" };
+    if (status === "contractor")     return { cls: "backlogStatus-contractor",     text: "Contractor" };
     if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Scheduled" };
     return null;
   }
@@ -234,7 +242,7 @@
   }
 
   function calcSummary(items, statusMap) {
-    const counts = { awaiting_parts: 0, on_order: 0, scheduled: 0, complete: 0, "": 0 };
+    const counts = { awaiting_parts: 0, in_progress: 0, on_order: 0, contractor: 0, scheduled: 0, complete: 0, "": 0 };
 
     items.forEach((item, idx) => {
       const taskRaw = String(pickTask(item) ?? "").trim();
@@ -271,7 +279,9 @@
 
       const segs = [
         { key: "awaiting_parts", cls: "seg-awaiting_parts" },
+        { key: "in_progress",    cls: "seg-in_progress" },
         { key: "on_order",       cls: "seg-on_order" },
+        { key: "contractor",     cls: "seg-contractor" },
         { key: "scheduled",      cls: "seg-scheduled" },
         { key: "complete",       cls: "seg-complete" },
         { key: "",               cls: "seg-unassigned" }
@@ -311,7 +321,9 @@
       const n = summary.counts[s.key] || 0;
       const dotCls =
         s.key === "awaiting_parts" ? "dot-awaiting_parts" :
+        s.key === "in_progress" ? "dot-in_progress" :
         s.key === "on_order" ? "dot-on_order" :
+        s.key === "contractor" ? "dot-contractor" :
         s.key === "scheduled" ? "dot-scheduled" :
         s.key === "complete" ? "dot-complete" :
         "dot-unassigned";
@@ -445,7 +457,9 @@
     let lastColumns = null;
 
     async function reload(forceSync = false) {
-      host.innerHTML = `<div class="backlogMsg">Loading backlog…</div>`;
+      if (forceSync || !host.querySelector(".backlogRow")) {
+        host.innerHTML = `<div class="backlogMsg">Loading backlog…</div>`;
+      }
 
       try {
         const res = await loadBacklog(DEFAULTS.limit, forceSync);
