@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0b0b" />
+  <title>Settings — WEBZ v3</title>
+
+  <link rel="icon" href="favicon.ico" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216_01" />
+  <link rel="stylesheet" href="css/nav.css?v=20261216_01" />
+
+  <style>
+    .page-shell {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 90px 18px 28px 18px;
+      box-sizing: border-box;
+    }
+
+    .page-title {
+      font-size: 22px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      opacity: 0.9;
+      margin: 0 0 10px 0;
+    }
+
+    .page-card {
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.35);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .page-note {
+      opacity: 0.75;
+      line-height: 1.45;
+      margin: 0;
+      font-size: 13px;
+    }
+
+    .settings-grid {
+      display: grid;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .settings-pill {
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.25);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pill-left {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .pill-title {
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 12px;
+      opacity: 0.9;
+    }
+
+    .pill-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      opacity: 0.85;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .dataset-box {
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.25);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .ds-title {
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 12px;
+      opacity: 0.9;
+    }
+
+    .ds-desc {
+      margin-top: 6px;
+      opacity: 0.75;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .ds-name {
+      font-weight: 900;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+    }
+
+    .ds-hint {
+      font-size: 12px;
+      opacity: 0.7;
+    }
+
+    .settings-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn-lite {
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      color: inherit;
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-size: 12px;
+    }
+
+    .btn-lite:hover {
+      background: rgba(255,255,255,0.09);
+      border-color: rgba(255,255,255,0.20);
+    }
+
+    .btn-lite:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    .efp-input {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.35);
+      color: inherit;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    .efp-input:focus {
+      outline: none;
+      border-color: rgba(255,255,255,0.32);
+    }
+
+    .metric-dump {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.18);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+      max-height: 360px;
+    }
+
+    .health-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .health-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.20);
+      font-size: 12px;
+    }
+  </style>
+
+  <script src="js/config.js?v=20261216_01" defer></script>
+  <script src="js/persistence.js?v=20261216_01" defer></script>
+  <script src="js/storage.js?v=20261216_01" defer></script>
+  <script src="js/api.js?v=20261217_01" defer></script>
+  <script src="js/authPrompt.js?v=20261217_01" defer></script>
+  <script src="js/settingsPage.js?v=20261216_01" defer></script>
+</head>
+
+<body>
+  <div class="logo">
+    <img src="images/logo.png" alt="Company Logo">
+  </div>
+
+  <div id="atsEnvMarker" class="ats-env-marker" aria-label="Dataset"></div>
+
+  <div class="page-shell">
+    <h1 class="page-title">Settings</h1>
+
+    <div class="page-card">
+      <p class="page-note">
+        WEBZ v3 runs strictly against dedicated <code>*_v3</code> tabs in Google Sheets so v2 stays untouched.
+      </p>
+
+      <div class="settings-grid">
+        <div class="settings-pill">
+          <div class="pill-left">
+            <div class="pill-title">Build</div>
+            <div class="pill-value" id="envBuild">…</div>
+          </div>
+        </div>
+
+        <div class="settings-pill">
+          <div class="pill-left">
+            <div class="pill-title">Dataset</div>
+            <div class="pill-value" id="envDataset">…</div>
+          </div>
+        </div>
+
+        <div class="settings-pill">
+          <div class="pill-left">
+            <div class="pill-title">Dashboard ID</div>
+            <div class="pill-value" id="envDashboardId">…</div>
+          </div>
+        </div>
+
+        <div class="settings-pill">
+          <div class="pill-left">
+            <div class="pill-title">Web App</div>
+            <div class="pill-value" id="envUrl">…</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dataset-box" style="margin-top:14px;">
+        <div class="ds-title">eFactoryPro OData Connection &amp; 24h Bearer Token</div>
+        <div class="ds-desc">
+          Saved server-side in Google Apps Script <code>ScriptProperties</code> (never stored in browser localStorage or GitHub).
+        </div>
+
+        <div class="settings-grid" style="margin-top:12px;">
+          <div>
+            <div class="pill-title" style="margin-bottom:6px;">OData Endpoint URL</div>
+            <input id="efpBaseUrl" class="efp-input" type="text" value="https://api.ats.k8p.efactorypro.com/tasks/odata/tasks" />
+          </div>
+
+          <div>
+            <div class="pill-title" style="margin-bottom:6px;">Optional OData $filter</div>
+            <input id="efpFilter" class="efp-input" type="text" placeholder="(obj/siteid eq '...') and (...)" />
+          </div>
+
+          <div>
+            <div class="pill-title" style="margin-bottom:6px;">Max Rows ($top)</div>
+            <input id="efpTop" class="efp-input" type="number" min="1" max="1000" value="100" />
+          </div>
+
+          <div>
+            <div class="pill-title" style="margin-bottom:6px;">24-Hour Bearer Token (paste new token to update; leave blank to keep current)</div>
+            <input id="efpToken" class="efp-input" type="password" placeholder="Paste eFactoryPro Bearer token…" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <button class="btn-lite" id="openEfpLoginBtn" type="button">Sign In Prompt</button>
+          <button class="btn-lite" id="saveEfpCfg" type="button">Save Config &amp; Token</button>
+          <button class="btn-lite" id="testEfpCfg" type="button">Test &amp; Inspect OData</button>
+          <button class="btn-lite" id="syncBacklogBtn" type="button">Sync Backlog Now</button>
+          <button class="btn-lite" id="syncStatusBtn" type="button">Sync Status Now</button>
+          <button class="btn-lite" id="clearEfpToken" type="button">Clear Token</button>
+        </div>
+
+        <p class="page-note" id="efpTokenStatus" style="margin-top:10px;">Token status: checking…</p>
+        <p class="page-note" id="efpStatusMsg" style="margin-top:6px;"></p>
+
+        <div class="health-list" id="efpHealthList"></div>
+        <pre class="metric-dump" id="efpProbeOutput" style="display:none;"></pre>
+      </div>
+
+      <div class="dataset-box" style="margin-top:14px;">
+        <div class="ds-title">Device Cache</div>
+        <div class="ds-desc">
+          Wipes this browser's cached v3 state and Service Worker cache without deleting Sheet data.
+        </div>
+        <div class="settings-row">
+          <button class="btn-lite" id="clearLocal" type="button">Clear local cache</button>
+        </div>
+      </div>
+
+      <div class="dataset-box" style="margin-top:14px;">
+        <div class="ds-title">Appearance</div>
+        <div class="ds-desc">
+          Theme is stored locally per device.
+        </div>
+
+        <div class="settings-row" style="justify-content: space-between; align-items: center;">
+          <div style="min-width:0;">
+            <div class="ds-name" style="text-transform: uppercase; letter-spacing: 0.10em;">Dark Mode</div>
+            <div class="ds-hint">On = dark theme. Off = light theme.</div>
+          </div>
+
+          <label class="switch" style="flex:0 0 auto;">
+            <input type="checkbox" id="themeDark" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <p class="page-note" style="margin-top:10px;">
+          Current theme: <span id="themeLabel">…</span>
+        </p>
+      </div>
+
+      <div class="dataset-box" style="margin-top:14px;">
+        <div class="ds-title">Display metrics</div>
+        <div class="ds-desc">
+          Viewport &amp; CSS breakpoint diagnostics.
+        </div>
+
+        <div class="settings-row">
+          <button class="btn-lite" id="copyMetrics" type="button">Copy Metrics</button>
+        </div>
+
+        <pre class="metric-dump" id="displayMetrics">Loading…</pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="js/nav.js?v=20261216_01"></script>
+</body>
+</html>
