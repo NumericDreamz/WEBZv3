@@ -38,12 +38,26 @@ var V3Config = (function () {
   };
 
   var DEFAULTS = {
+    siteId: "487A6172-4529-41D3-81A2-9ED514098FCC",
     odataUrl: "https://api.ats.k8p.efactorypro.com/tasks/odata/tasks",
     odataExpand: "obj",
     odataFilter: "(obj/siteid eq '487A6172-4529-41D3-81A2-9ED514098FCC') and ((obj/status eq 'new') or (obj/status eq 'hold') or (obj/status eq 'in planning') or (obj/status eq 'in progress') or (obj/status eq 'ready for execution'))",
     odataTop: 100,
-    odataOrderBy: "obj/gridproperties/displayidnumber desc"
+    odataOrderBy: "obj/gridproperties/displayidnumber desc",
+    statusUrl: "https://api.ats.k8p.efactorypro.com/grids/odata/siteassets",
+    statusOrderBy: "displayid asc"
   };
+
+  function getSiteId() {
+    var filter = getProp(PROP_KEYS.odataFilter, DEFAULTS.odataFilter);
+    var m = filter.match(/(?:SiteId|obj\/siteid)\s+eq\s+'([0-9a-fA-F-]{36})'/i);
+    return (m && m[1]) ? m[1] : DEFAULTS.siteId;
+  }
+
+  function getStatusFilter() {
+    var siteId = getSiteId();
+    return "(SiteId eq '" + siteId + "') and (tolower(TenantId) eq '1') and ((tolower(OperatingStatus) eq 'down') or (tolower(OperatingStatus) eq 'reduced'))";
+  }
 
   var TOKEN_TTL_HOURS = 24;
 
@@ -116,7 +130,9 @@ var V3Config = (function () {
     getProp: getProp,
     setProp: setProp,
     getODataConfig: getODataConfig,
-    setODataConfig: setODataConfig
+    setODataConfig: setODataConfig,
+    getSiteId: getSiteId,
+    getStatusFilter: getStatusFilter
   };
 })();
 
@@ -242,7 +258,8 @@ var HttpClient = (function () {
       parts.push("$filter=" + encodeURIComponent(filters.length === 1 ? filters[0] : filters.join(" and ")));
     }
 
-    var top = parseInt(String(o.top || V3Config.DEFAULTS.odataTop), 10);
+    var topRaw = (o.top !== undefined) ? o.top : V3Config.DEFAULTS.odataTop;
+    var top = parseInt(String(topRaw), 10);
     if (!isNaN(top) && top > 0) {
       parts.push("$top=" + encodeURIComponent(String(top)));
     }
@@ -348,17 +365,11 @@ var HttpClient = (function () {
     }
   }
 
-  function fetchODataTasks(opts) {
+  function fetchODataCollection(baseUrl, opts) {
     var o = opts || {};
-    var odataCfg = V3Config.getODataConfig();
     var token = TokenService.getBearerToken();
     var maxPages = o.maxPages || 5;
-    var url = buildODataUrl(odataCfg.odataUrl, {
-      top: o.top || odataCfg.odataTop,
-      siteFilter: odataCfg.odataFilter,
-      extraFilter: o.extraFilter || "",
-      orderBy: o.orderBy !== undefined ? o.orderBy : odataCfg.odataOrderBy
-    });
+    var url = buildODataUrl(baseUrl, o);
 
     var allRows = [];
     var page = 0;
@@ -366,7 +377,7 @@ var HttpClient = (function () {
     var firstUrl = url;
 
     while (url && page < maxPages) {
-      var res = getJson(url, token);
+      var res = getJson(url, token, o.extraHeaders);
       lastRes = res;
       if (!res.ok) {
         res.requestUrl = url;
@@ -387,6 +398,38 @@ var HttpClient = (function () {
       rows: allRows,
       odataCount: lastRes ? lastRes.odataCount : allRows.length
     };
+  }
+
+  function fetchODataTasks(opts) {
+    var o = opts || {};
+    var odataCfg = V3Config.getODataConfig();
+    return fetchODataCollection(odataCfg.odataUrl, {
+      maxPages: o.maxPages || 5,
+      singlePage: Boolean(o.singlePage),
+      expand: o.expand !== undefined ? o.expand : V3Config.DEFAULTS.odataExpand,
+      top: o.top !== undefined ? o.top : odataCfg.odataTop,
+      siteFilter: o.siteFilter !== undefined ? o.siteFilter : odataCfg.odataFilter,
+      extraFilter: o.extraFilter || "",
+      orderBy: o.orderBy !== undefined ? o.orderBy : odataCfg.odataOrderBy,
+      extraHeaders: o.extraHeaders
+    });
+  }
+
+  function fetchSiteAssets(opts) {
+    var o = opts || {};
+    return fetchODataCollection(V3Config.DEFAULTS.statusUrl, {
+      maxPages: o.maxPages || 5,
+      singlePage: Boolean(o.singlePage),
+      expand: "",
+      top: o.top !== undefined ? o.top : 0,
+      siteFilter: o.siteFilter !== undefined ? o.siteFilter : V3Config.getStatusFilter(),
+      extraFilter: o.extraFilter || "",
+      orderBy: o.orderBy !== undefined ? o.orderBy : V3Config.DEFAULTS.statusOrderBy,
+      extraHeaders: {
+        "Origin": "https://esm.efactorypro.com",
+        "Referer": "https://esm.efactorypro.com/"
+      }
+    });
   }
 
   function probeOData() {
@@ -411,7 +454,9 @@ var HttpClient = (function () {
     buildODataUrl: buildODataUrl,
     extractRows: extractRows,
     getJson: getJson,
+    fetchODataCollection: fetchODataCollection,
     fetchODataTasks: fetchODataTasks,
+    fetchSiteAssets: fetchSiteAssets,
     probeOData: probeOData
   };
 })();
@@ -873,7 +918,7 @@ var BacklogSync = (function () {
 })();
 
 /* ============================================================================
- * 7. StatusSync (isolated eFactoryPro OData -> statusMonitor_v3)
+ * 7. StatusSync (eFactoryPro ESM siteassets -> statusMonitor_v3, + optional WO lookup)
  * ============================================================================ */
 var StatusSync = (function () {
   var MODULE_NAME = "statusMonitor";
@@ -895,49 +940,109 @@ var StatusSync = (function () {
     return raw ? String(raw) : "";
   }
 
-  function isRelevantStatusRow(mapped) {
-    var op = String(mapped[7] || "").trim().toLowerCase();
-    var ws = String(mapped[8] || "").trim().toLowerCase();
-    var resolved = String(mapped[26] || "").trim();
-    return op === "down" || op === "reduced" || ws === "complete" || ws === "completed" || Boolean(resolved);
+  function extractSiteCode(asset) {
+    var submodel = String(HttpClient.pick(asset, ["submodelid"]) || "").trim();
+    var m = submodel.match(/^(\d{3,6})\b/);
+    if (m && m[1]) return m[1];
+    return String(HttpClient.pick(asset, ["sitedisplayid"]) || "");
   }
 
-  function mapStatusItem(raw, nowIso) {
-    var r = raw || {};
-    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+  function scoreTaskForStatus(rawTask) {
+    var o = (rawTask && rawTask.obj) ? rawTask.obj : (rawTask || {});
     var gp = o.gridproperties || {};
-    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+    var taskType = String(o.type || "").toLowerCase();
+    var woType = String(wo.type || "").toLowerCase();
+    var malf = String(gp.malfunctiontype || "").toLowerCase();
+    var score = 0;
+    if (malf === "down" || malf === "reduced") score += 100;
+    if (taskType && taskType !== "pm") score += 50;
+    if (woType && woType !== "mpro") score += 25;
+    var ts = Date.parse(o.modifieddt || o.createddt || wo.createddt || "") || 0;
+    return (score * 1e13) + ts;
+  }
+
+  function fetchOpenTasksByAssetId(assetRows) {
+    var map = {};
+    try {
+      var ids = [];
+      var seen = {};
+      for (var i = 0; i < assetRows.length; i++) {
+        var id = String((assetRows[i] && assetRows[i].id) || "").trim();
+        if (!id) continue;
+        var key = id.toLowerCase();
+        if (seen[key]) continue;
+        seen[key] = true;
+        ids.push(id);
+      }
+      if (!ids.length) return map;
+
+      var siteId = V3Config.getSiteId();
+      var idClauses = ids.slice(0, 25).map(function (id) {
+        return "(obj/assignedentityid eq '" + id.replace(/'/g, "") + "')";
+      }).join(" or ");
+      var statusClauses = "(obj/status eq 'new') or (obj/status eq 'hold') or (obj/status eq 'in planning') or (obj/status eq 'in progress') or (obj/status eq 'ready for execution')";
+      var res = HttpClient.fetchODataTasks({
+        maxPages: 2,
+        top: 100,
+        siteFilter: "(obj/siteid eq '" + siteId + "') and (" + idClauses + ") and (" + statusClauses + ")",
+        orderBy: "obj/modifieddt desc"
+      });
+      if (!res || !res.ok || !Array.isArray(res.rows)) return map;
+
+      for (var j = 0; j < res.rows.length; j++) {
+        var t = res.rows[j];
+        var o = (t && t.obj) ? t.obj : {};
+        var aid = String(o.assignedentityid || "").trim().toLowerCase();
+        if (!aid) continue;
+        if (!map[aid] || scoreTaskForStatus(t) > scoreTaskForStatus(map[aid])) {
+          map[aid] = t;
+        }
+      }
+    } catch (_) {}
+    return map;
+  }
+
+  function mapStatusAsset(asset, task, nowIso) {
+    var a = asset || {};
+    var t = task || {};
+    var o = (t.obj && typeof t.obj === "object") ? t.obj : {};
+    var gp = o.gridproperties || {};
     var wo = gp.workorder || {};
 
-    var opStatus = titleStatus(HttpClient.pick(ae, ["operatingstatus"]) || HttpClient.pick(gp, ["malfunctiontype"]));
-    var woStatus = HttpClient.pick(wo, ["status"]) || HttpClient.pick(o, ["status"]);
-    var resolvedAt = "";
+    var opStatus = titleStatus(HttpClient.pick(a, ["operatingstatus"]));
+    var woStatusParts = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; });
+    var woStatus = HttpClient.pick(wo, ["status"]) || woStatusParts.join(" — ");
+    var woNumber = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["displayid"]);
+    var minStart = HttpClient.pick(a, ["minstart"]);
+    var modifiedDt = HttpClient.pick(a, ["modifieddt"]);
+    var escalatedAt = minStart || modifiedDt || HttpClient.pick(o, ["modifieddt", "createddt"]);
 
     return [
-      HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["displayid"]),
-      HttpClient.pick(ae, ["displayid"]),
-      HttpClient.pick(ae, ["secondaryid"]),
-      HttpClient.pick(ae, ["description"]),
-      HttpClient.pick(r, ["partition_key"]) || HttpClient.pick(gp, ["teamname"]),
-      HttpClient.pick(ae, ["sublocationname"]),
-      HttpClient.pick(ae, ["buildinglocation"]),
+      woNumber,
+      HttpClient.pick(a, ["displayid"]),
+      HttpClient.pick(a, ["assetid"]),
+      HttpClient.pick(a, ["assetdescription"]),
+      extractSiteCode(a) || HttpClient.pick(t, ["partition_key"]),
+      HttpClient.pick(a, ["subname"]),
+      HttpClient.pick(a, ["buildinglocation"]),
       opStatus,
       woStatus,
       HttpClient.pick(o, ["description"]),
-      HttpClient.pick(ae, ["criticality"]),
+      HttpClient.pick(a, ["criticalityid"]),
       HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
       HttpClient.pick(wo, ["type"]) || HttpClient.pick(o, ["type"]),
       HttpClient.pick(gp, ["jobplandisplayid"]),
       HttpClient.pick(wo, ["createddt"]) || HttpClient.pick(o, ["createddt"]),
-      HttpClient.pick(o, ["modifieddt"]) || HttpClient.pick(o, ["createddt"]),
-      "",
-      "",
+      escalatedAt,
+      minStart,
+      HttpClient.pick(a, ["maxstop"]),
       "",
       HttpClient.pick(o, ["statusreason"]),
-      "eFactoryPro OData", "", "", "",
-      HttpClient.pick(o, ["createddt"]) || nowIso,
+      "eFactoryPro ESM (siteassets)", "", "", "",
+      minStart || modifiedDt || nowIso,
       nowIso,
-      resolvedAt,
+      "",
       "", ""
     ];
   }
@@ -945,15 +1050,30 @@ var StatusSync = (function () {
   function syncStatusMonitor() {
     var result;
     try {
-      var res = HttpClient.fetchODataTasks({ maxPages: 7 });
+      var res = HttpClient.fetchSiteAssets({ maxPages: 3 });
       if (!res.ok) {
         result = res;
       } else {
         var nowIso = new Date().toISOString();
-        var mappedAll = (res.rows || []).map(function (it) { return mapStatusItem(it, nowIso); });
-        var filtered = mappedAll.filter(isRelevantStatusRow);
-        SheetStore.replaceTableRows(V3Config.SHEETS.status, HEADERS, filtered);
-        result = { ok: true, httpStatus: res.httpStatus, recordCount: filtered.length };
+        var rawAssets = Array.isArray(res.rows) ? res.rows : [];
+        var uniqueAssets = [];
+        var seenAssetIds = {};
+        for (var i = 0; i < rawAssets.length; i++) {
+          var a = rawAssets[i] || {};
+          var key = String(a.id || a.displayid || i).toLowerCase();
+          if (seenAssetIds[key]) continue;
+          seenAssetIds[key] = true;
+          uniqueAssets.push(a);
+        }
+
+        var taskByAsset = fetchOpenTasksByAssetId(uniqueAssets);
+        var mapped = uniqueAssets.map(function (asset) {
+          var aid = String((asset && asset.id) || "").trim().toLowerCase();
+          return mapStatusAsset(asset, taskByAsset[aid] || null, nowIso);
+        });
+
+        SheetStore.replaceTableRows(V3Config.SHEETS.status, HEADERS, mapped);
+        result = { ok: true, httpStatus: res.httpStatus, recordCount: mapped.length };
       }
     } catch (err) {
       result = {
