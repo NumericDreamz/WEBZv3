@@ -991,10 +991,20 @@ body{
   color: var(--badText);
   border-color: var(--badBorder);
 }
+.backlogStatusPill.backlogStatus-in_progress{
+  background: #2e1704;
+  color: #ffc58f;
+  border-color: #b85d0e;
+}
 .backlogStatusPill.backlogStatus-on_order{
   background: #2a2400;
   color: #ffe8a3;
   border-color: #8a6a00;
+}
+.backlogStatusPill.backlogStatus-contractor{
+  background: #221036;
+  color: #e1c4ff;
+  border-color: #7e3ff2;
 }
 .backlogStatusPill.backlogStatus-scheduled{
   background: var(--goodBg);
@@ -1292,14 +1302,18 @@ body{
 /* Donut segment base + colors */
 .backlogWidget .seg-base{ stroke: rgba(255,255,255,0.10); }
 .backlogWidget .seg-awaiting_parts{ stroke: var(--badDot); }
+.backlogWidget .seg-in_progress{ stroke: rgba(255,145,45,0.95); }
 .backlogWidget .seg-on_order{ stroke: rgba(255,205,80,0.95); }
+.backlogWidget .seg-contractor{ stroke: rgba(178,102,255,0.95); }
 .backlogWidget .seg-scheduled{ stroke: var(--goodDot); }
 .backlogWidget .seg-complete{ stroke: rgba(56,189,248,0.95); }
 .backlogWidget .seg-unassigned{ stroke: rgba(255,255,255,0.40); }
 
 /* Legend dots */
 .backlogWidget .dot-awaiting_parts{ background: var(--badDot); }
+.backlogWidget .dot-in_progress{ background: rgba(255,145,45,0.95); }
 .backlogWidget .dot-on_order{ background: rgba(255,205,80,0.95); }
+.backlogWidget .dot-contractor{ background: rgba(178,102,255,0.95); }
 .backlogWidget .dot-scheduled{ background: var(--goodDot); }
 .backlogWidget .dot-complete{ background: rgba(56,189,248,0.95); }
 .backlogWidget .dot-unassigned{ background: rgba(255,255,255,0.40); }
