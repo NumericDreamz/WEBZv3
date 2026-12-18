@@ -152,8 +152,11 @@
     return await jsonpCall("sync_health");
   }
 
-  async function syncModule(moduleName) {
-    const res = await postAction("sync_now", { module: moduleName || "all" });
+  async function syncModule(moduleName, extraPayload = {}) {
+    const res = await postAction("sync_now", {
+      module: moduleName || "all",
+      ...(extraPayload && typeof extraPayload === "object" ? extraPayload : {})
+    });
     const modResults = res?.results ? Object.values(res.results) : [];
     const authErr = modResults.find(r => r && r.authError);
     if (authErr && window.PortalApp?.AuthPrompt?.open) {
@@ -236,6 +239,34 @@
     return res;
   }
 
+  async function getMetrics(opts = {}) {
+    let syncWarning = "";
+    let syncResult = null;
+
+    if (opts.forceSync) {
+      try {
+        const sr = await syncModule("metrics", opts.syncPayload || {});
+        syncResult = sr?.results?.metrics || null;
+        if (syncResult && syncResult.ok === false) {
+          syncWarning = syncResult.error || "Metrics API sync failed (showing cached Sheet data).";
+        }
+      } catch (err) {
+        syncWarning = err?.message || "Metrics API sync failed (showing cached Sheet data).";
+      }
+    }
+
+    const res = await jsonpCall("metrics", {}, 15000);
+    if (res && typeof res === "object" && syncWarning) {
+      res.syncWarning = syncWarning;
+      res.syncResult = syncResult;
+    }
+    return res;
+  }
+
+  async function syncMetricsMonth(monthYm) {
+    return await syncModule("metrics", { month: monthYm });
+  }
+
   window.PortalApp = window.PortalApp || {};
   window.PortalApp.EFP = {
     getRemoteConfigStatus,
@@ -248,6 +279,8 @@
     syncModule,
     getBacklog,
     getStatusItems,
-    getCurrentTasks
+    getCurrentTasks,
+    getMetrics,
+    syncMetricsMonth
   };
 })();
