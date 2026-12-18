@@ -6,7 +6,7 @@
 */
 const CACHE_PREFIX = "webzv3-cache-";
 // Cache version. Bump when SW behavior changes.
-const CACHE_NAME = CACHE_PREFIX + "v8";
+const CACHE_NAME = CACHE_PREFIX + "v9";
 const CORE = ["./", "./index.html", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
