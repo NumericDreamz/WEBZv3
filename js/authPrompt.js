@@ -1,21 +1,28 @@
 // js/authPrompt.js
 // Automatic eFactoryPro session prompt modal when the 24h Bearer token is missing or expired.
 // Provides:
-//  1) Auto-detection on page load + on 401/403 sync failures
-//  2) 1-click "Open eFactoryPro Sign-In" button
-//  3) Draggable 1-click Bookmarklet that extracts the Auth0 token on work.efactorypro.com and POSTs it to WEBZ v3
-//  4) Smart paste box (accepts raw JWT or full /oauth/token JSON response)
+//  1) Live expiry monitoring (on boot, every 60s, on tab focus, and on 401/403 sync failures)
+//  2) 1-click "Open eFactoryPro Login" popup/tab launcher
+//  3) Upgraded 1-click PKCE Bookmarklet (★ Refresh WEBZ Token) — runs Microsoft SSO popup on
+//     work.efactorypro.com and automatically sends the new 24h token to WEBZ v3 without DevTools
+//  4) Automatic modal auto-close + full sync as soon as Apps Script receives the refreshed token
+//  5) Manual raw JWT / /oauth/token JSON paste fallback
 
 (function () {
   "use strict";
 
-  console.log("[Portal] authPrompt.js v3 loaded");
+  console.log("[Portal] authPrompt.js v3.2 loaded");
 
   const DISMISS_KEY = "ats_v3_auth_prompt_dismissed_ts";
-  const DISMISS_TTL_MS = 15 * 60 * 1000; // Don't nag again for 15 minutes if explicitly dismissed
+  const DISMISS_TTL_MS = 15 * 60 * 1000;
+  const BACKGROUND_POLL_MS = 60 * 1000;
+  const MODAL_WATCH_MS = 3 * 1000;
 
   let modalEl = null;
   let onTokenSavedCallback = null;
+  let modalWatchTimer = null;
+  let bgPollStarted = false;
+  let checkingStatus = false;
 
   function esc(s) {
     return String(s ?? "")
@@ -46,50 +53,103 @@
     const portalTok = String(c?.token || "").trim();
     const dashId = String(c?.dashboardId || "ats-portal-v3").trim();
 
-    // Runs on work.efactorypro.com origin when clicked from bookmarks bar.
+    /* No single-line double-slash comments inside this string since whitespace collapses to single spaces. */
     const fn = `(function(){
-      function findJwt(obj, depth){
-        if(!obj || depth>5) return "";
-        if(typeof obj==="string"){
-          var s=obj.trim();
-          if(s.indexOf("eyJ")===0 && s.split(".").length===3) return s;
-          if(s.charAt(0)==="{"){ try{ return findJwt(JSON.parse(s), depth+1); }catch(e){} }
-          return "";
-        }
-        if(typeof obj==="object"){
-          if(typeof obj.access_token==="string" && obj.access_token.indexOf("eyJ")===0) return obj.access_token;
-          var keys=Object.keys(obj);
-          for(var i=0;i<keys.length;i++){
-            var v=findJwt(obj[keys[i]], depth+1);
-            if(v) return v;
-          }
-        }
-        return "";
-      }
-      var tok="";
-      [localStorage, sessionStorage].forEach(function(st){
-        if(tok) return;
-        for(var i=0;i<st.length;i++){
-          var k=st.key(i)||"";
-          var val=st.getItem(k)||"";
-          if(k.indexOf("auth0")!==-1 || val.indexOf("access_token")!==-1 || val.indexOf("eyJ")!==-1){
-            var found=findJwt(val, 0);
-            if(found){ tok=found; break; }
-          }
-        }
-      });
-      if(!tok){
-        alert("Could not find an Auth0 access_token in storage (eFactoryPro may hold it in memory only). In DevTools -> Network -> filter 'token', copy the JSON response and paste it into WEBZ v3.");
+      if(location.hostname.indexOf("efactorypro.com")===-1){
+        window.open("https://work.efactorypro.com/","_blank","noopener");
+        alert("Switch to the work.efactorypro.com tab, then click this bookmarklet again to refresh WEBZ v3 without DevTools.");
         return;
       }
-      var body="action=token_set&dashboardId="+encodeURIComponent(${JSON.stringify(dashId)})+"&token="+encodeURIComponent(${JSON.stringify(portalTok)})+"&payload="+encodeURIComponent(JSON.stringify({bearerToken:tok}));
-      fetch(${JSON.stringify(endpoint)}, {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"}, body:body})
-        .then(function(r){ return r.json(); })
-        .then(function(d){
-          if(d && d.ok){ alert("WEBZ v3 token updated! You can return to WEBZ v3 and refresh."); }
-          else { alert("Token send failed: " + JSON.stringify(d)); }
-        })
-        .catch(function(err){ alert("Network error sending token: " + err); });
+      function b64u(buf){
+        var arr=new Uint8Array(buf),s="";
+        for(var i=0;i<arr.length;i++) s+=String.fromCharCode(arr[i]);
+        return btoa(s).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+      }
+      function rnd(n){
+        var a=new Uint8Array(n);
+        crypto.getRandomValues(a);
+        return b64u(a.buffer);
+      }
+      function toast(msg,isErr){
+        var id="__webz_tok_toast";
+        var el=document.getElementById(id);
+        if(!el){
+          el=document.createElement("div");
+          el.id=id;
+          el.style.cssText="position:fixed;top:16px;right:16px;z-index:999999;padding:12px 16px;border-radius:12px;font:700 13px/1.4 system-ui,sans-serif;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:360px;";
+          document.body.appendChild(el);
+        }
+        el.style.background=isErr?"#991b1b":"#166534";
+        el.style.border="1px solid "+(isErr?"#f87171":"#4ade80");
+        el.textContent=msg;
+        setTimeout(function(){if(el&&el.parentNode)el.parentNode.removeChild(el);},8000);
+      }
+      function sendTok(tok){
+        var body="action=token_set&dashboardId="+encodeURIComponent(${JSON.stringify(dashId)})+"&token="+encodeURIComponent(${JSON.stringify(portalTok)})+"&payload="+encodeURIComponent(JSON.stringify({bearerToken:tok}));
+        return fetch(${JSON.stringify(endpoint)},{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:body})
+          .then(function(r){return r.json();})
+          .then(function(d){
+            if(d&&d.ok){ toast("WEBZ v3 24h token updated! Return to WEBZ v3.",false); }
+            else { toast("Token send failed: "+JSON.stringify(d),true); }
+          });
+      }
+      var pop=window.open("about:blank","webz_efp_auth","width=540,height=700");
+      if(!pop){
+        toast("Popup blocked! Allow popups for work.efactorypro.com and click the bookmarklet again.",true);
+        return;
+      }
+      var verifier=rnd(32),state=rnd(16),nonce=rnd(16);
+      crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier)).then(function(hash){
+        var challenge=b64u(hash);
+        var authUrl="https://identity.efactorypro.com/authorize?"+new URLSearchParams({
+          client_id:"SmFDwHX5DVl16m2BYFNjQD0GgV9hPg5l",
+          redirect_uri:"https://work.efactorypro.com",
+          response_type:"code",
+          scope:"openid profile email",
+          audience:"urn:efp:api",
+          code_challenge:challenge,
+          code_challenge_method:"S256",
+          state:state,
+          nonce:nonce
+        }).toString();
+        pop.location.href=authUrl;
+        var timer=setInterval(function(){
+          if(!pop||pop.closed){ clearInterval(timer); return; }
+          var href="";
+          try{ href=pop.location.href||""; }catch(e){ return; }
+          if(href.indexOf("https://work.efactorypro.com")===0){
+            var u=new URL(href);
+            var code=u.searchParams.get("code");
+            var err=u.searchParams.get("error");
+            if(!code&&!err) return;
+            clearInterval(timer);
+            try{ pop.stop(); }catch(_){}
+            try{ pop.close(); }catch(_){}
+            if(err){
+              toast("Login error: "+(u.searchParams.get("error_description")||err),true);
+              return;
+            }
+            toast("Exchanging login code for WEBZ v3 token...",false);
+            fetch("https://identity.efactorypro.com/oauth/token",{
+              method:"POST",
+              headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({
+                client_id:"SmFDwHX5DVl16m2BYFNjQD0GgV9hPg5l",
+                code_verifier:verifier,
+                grant_type:"authorization_code",
+                code:code,
+                redirect_uri:"https://work.efactorypro.com"
+              })
+            }).then(function(r){return r.json();}).then(function(tokObj){
+              if(tokObj&&tokObj.access_token){ return sendTok(tokObj.access_token); }
+              toast("No access_token returned: "+JSON.stringify(tokObj),true);
+            }).catch(function(e){ toast("Token exchange failed: "+e,true); });
+          }
+        },35);
+      }).catch(function(e){
+        try{ pop.close(); }catch(_){}
+        toast("PKCE error: "+e,true);
+      });
     })();`;
 
     return "javascript:" + encodeURIComponent(fn.replace(/\s+/g, " ").trim());
@@ -115,7 +175,7 @@
       .efp-auth-backdrop.is-open { display: flex; }
       .efp-auth-dialog {
         width: 100%;
-        max-width: 520px;
+        max-width: 540px;
         background: #14161a;
         color: #f3f5f8;
         border: 1px solid rgba(255,255,255,0.16);
@@ -140,7 +200,7 @@
       .efp-auth-msg {
         font-size: 13px;
         line-height: 1.45;
-        opacity: 0.85;
+        opacity: 0.88;
         margin: 0 0 12px 0;
       }
       .efp-auth-step {
@@ -155,7 +215,7 @@
         font-weight: 900;
         letter-spacing: 0.1em;
         text-transform: uppercase;
-        opacity: 0.8;
+        opacity: 0.82;
         margin-bottom: 8px;
       }
       .efp-auth-actions {
@@ -187,9 +247,15 @@
         color: #fff;
       }
       .efp-auth-btn.primary:hover { background: #1d4ed8; }
+      .efp-auth-btn.bookmarklet {
+        background: rgba(245, 158, 11, 0.16);
+        border-color: rgba(245, 158, 11, 0.55);
+        color: #fde68a;
+        cursor: grab;
+      }
       .efp-auth-textarea {
         width: 100%;
-        min-height: 70px;
+        min-height: 66px;
         box-sizing: border-box;
         border: 1px solid rgba(255,255,255,0.16);
         background: rgba(0,0,0,0.4);
@@ -206,8 +272,61 @@
         min-height: 16px;
         opacity: 0.9;
       }
+      .efp-auth-note {
+        font-size: 11.5px;
+        line-height: 1.45;
+        opacity: 0.72;
+        margin-top: 8px;
+      }
+      .efp-auth-details summary {
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        opacity: 0.78;
+      }
     `;
     document.head.appendChild(style);
+  }
+
+  async function syncAndFinish(resObj) {
+    const efp = window.PortalApp && window.PortalApp.EFP;
+    if (efp && typeof efp.syncModule === "function") {
+      try { await efp.syncModule("all"); } catch (_) {}
+    }
+    try { sessionStorage.removeItem(DISMISS_KEY); } catch (_) {}
+    close();
+    if (typeof onTokenSavedCallback === "function") {
+      onTokenSavedCallback(resObj);
+    } else {
+      location.reload();
+    }
+  }
+
+  function startModalWatcher() {
+    stopModalWatcher();
+    modalWatchTimer = setInterval(async () => {
+      if (!modalEl || !modalEl.classList.contains("is-open") || document.hidden) return;
+      const efp = window.PortalApp && window.PortalApp.EFP;
+      if (!efp || typeof efp.getTokenStatus !== "function") return;
+      try {
+        const res = await efp.getTokenStatus();
+        if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired) {
+          stopModalWatcher();
+          const statusEl = modalEl.querySelector("#efpAuthStatus");
+          if (statusEl) statusEl.textContent = "Refreshed token detected! Syncing eFactoryPro…";
+          await syncAndFinish(res);
+        }
+      } catch (_) {}
+    }, MODAL_WATCH_MS);
+  }
+
+  function stopModalWatcher() {
+    if (modalWatchTimer) {
+      clearInterval(modalWatchTimer);
+      modalWatchTimer = null;
+    }
   }
 
   function ensureModal() {
@@ -232,25 +351,29 @@
         </p>
 
         <div class="efp-auth-step">
-          <div class="efp-auth-stepTitle">1. Sign in via Microsoft SSO</div>
+          <div class="efp-auth-stepTitle">1-Click Login Refresh (No DevTools Needed)</div>
           <div class="efp-auth-actions">
-            <a class="efp-auth-btn primary" href="https://work.efactorypro.com/" target="_blank" rel="noopener noreferrer">Open eFactoryPro Login</a>
-            <a class="efp-auth-btn" id="efpBookmarkletLink" href="${esc(bmHref)}" title="Drag this button to your bookmarks bar, then click it while on work.efactorypro.com">★ Send Token Bookmarklet</a>
+            <button type="button" class="efp-auth-btn primary" data-efp-action="open-efp">Open eFactoryPro</button>
+            <a class="efp-auth-btn bookmarklet" id="efpBookmarkletLink" href="${esc(bmHref)}" title="Drag this button to your Chrome bookmarks bar once">★ Refresh WEBZ Token</a>
+            <button type="button" class="efp-auth-btn" data-efp-action="check-again">Check Now</button>
           </div>
-          <div style="font-size:11px; opacity:.65; margin-top:8px;">
-            Tip: Drag the bookmarklet to your bookmarks bar once—clicking it while signed into eFactoryPro automatically sends your token to WEBZ v3 (if stored in browser storage).
+          <div class="efp-auth-note">
+            <strong>One-time setup:</strong> Drag <strong>★ Refresh WEBZ Token</strong> to your Chrome bookmarks bar.<br>
+            <strong>To refresh anytime:</strong> Click <strong>Open eFactoryPro</strong>, then click <strong>★ Refresh WEBZ Token</strong> in your bookmarks bar — it triggers the Microsoft SSO popup and sends your new 24h token straight to WEBZ v3 automatically. This window checks every 3s and will close &amp; sync on its own.
           </div>
         </div>
 
-        <div class="efp-auth-step">
-          <div class="efp-auth-stepTitle">2. Or paste token / /oauth/token JSON</div>
-          <textarea id="efpAuthTokenInput" class="efp-auth-textarea" placeholder='Paste raw Bearer token OR the full {"access_token":"..."} JSON response from DevTools…'></textarea>
-          <div class="efp-auth-actions" style="margin-top:8px;">
-            <button type="button" class="efp-auth-btn primary" data-efp-action="save-sync">Save Token &amp; Sync</button>
-            <button type="button" class="efp-auth-btn" data-efp-action="check-again">I Used Bookmarklet — Check Now</button>
+        <details class="efp-auth-step efp-auth-details">
+          <summary>Manual Fallback (Paste /oauth/token JSON or Bearer JWT)</summary>
+          <div style="margin-top:10px;">
+            <textarea id="efpAuthTokenInput" class="efp-auth-textarea" placeholder='Paste raw Bearer token OR the full {"access_token":"..."} JSON response…'></textarea>
+            <div class="efp-auth-actions" style="margin-top:8px;">
+              <button type="button" class="efp-auth-btn primary" data-efp-action="save-sync">Save Token &amp; Sync</button>
+            </div>
           </div>
-          <div class="efp-auth-status" id="efpAuthStatus"></div>
-        </div>
+        </details>
+
+        <div class="efp-auth-status" id="efpAuthStatus">Waiting for refreshed token…</div>
       </div>
     `;
 
@@ -267,6 +390,13 @@
 
       if (act === "dismiss") {
         dismiss();
+        return;
+      }
+
+      if (act === "open-efp") {
+        window.open("https://work.efactorypro.com/", "webz_efp_portal", "width=1100,height=780");
+        const statusEl = wrap.querySelector("#efpAuthStatus");
+        if (statusEl) statusEl.textContent = "Opened work.efactorypro.com — click ★ Refresh WEBZ Token in your bookmarks bar there.";
         return;
       }
 
@@ -293,17 +423,8 @@
             throw new Error(saveRes?.error || "Failed to save token");
           }
           if (inputEl) inputEl.value = "";
-          if (typeof efp.syncModule === "function") {
-            await efp.syncModule("all");
-          }
-          if (statusEl) statusEl.textContent = "Token saved and synced!";
-          try { sessionStorage.removeItem(DISMISS_KEY); } catch (_) {}
-          close();
-          if (typeof onTokenSavedCallback === "function") {
-            onTokenSavedCallback(saveRes);
-          } else {
-            location.reload();
-          }
+          if (statusEl) statusEl.textContent = "Token saved! Syncing…";
+          await syncAndFinish(saveRes);
         } catch (err) {
           if (statusEl) statusEl.textContent = "Error: " + (err?.message || String(err));
         } finally {
@@ -318,12 +439,8 @@
         try {
           const res = await efp.getTokenStatus();
           if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired) {
-            if (typeof efp.syncModule === "function") {
-              await efp.syncModule("all");
-            }
-            close();
-            if (typeof onTokenSavedCallback === "function") onTokenSavedCallback(res);
-            else location.reload();
+            if (statusEl) statusEl.textContent = "Token active! Syncing eFactoryPro…";
+            await syncAndFinish(res);
           } else {
             if (statusEl) statusEl.textContent = "Token is still missing or expired in Apps Script.";
           }
@@ -349,13 +466,15 @@
       onTokenSavedCallback = opts.onSuccess;
     }
     const statusEl = m.querySelector("#efpAuthStatus");
-    if (statusEl) statusEl.textContent = "";
+    if (statusEl) statusEl.textContent = "Waiting for refreshed token…";
 
     m.classList.add("is-open");
     m.setAttribute("aria-hidden", "false");
+    startModalWatcher();
   }
 
   function close() {
+    stopModalWatcher();
     if (!modalEl) return;
     modalEl.classList.remove("is-open");
     modalEl.setAttribute("aria-hidden", "true");
@@ -375,27 +494,51 @@
     }
   }
 
-  async function checkOnBoot() {
-    if (wasRecentlyDismissed()) return;
+  async function checkTokenStatus(ignoreDismiss = false) {
+    if (checkingStatus) return;
+    if (!ignoreDismiss && wasRecentlyDismissed()) return;
+    if (modalEl && modalEl.classList.contains("is-open")) return;
     const efp = window.PortalApp && window.PortalApp.EFP;
     if (!efp || typeof efp.getTokenStatus !== "function") return;
+
+    checkingStatus = true;
     try {
       const res = await efp.getTokenStatus();
       if (res?.ok && res?.tokenStatus && (!res.tokenStatus.hasToken || res.tokenStatus.isExpired)) {
         const reason = !res.tokenStatus.hasToken
-          ? "No eFactoryPro Bearer token is currently saved. Sign into eFactoryPro to load live data."
-          : "Your 24-hour eFactoryPro Bearer token has expired. Sign into eFactoryPro to refresh it.";
+          ? "No eFactoryPro Bearer token is currently saved. Click Open eFactoryPro and refresh via your bookmarklet."
+          : "Your 24-hour eFactoryPro Bearer token has expired. Refresh it via eFactoryPro to resume live syncing.";
         open({ reason });
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      checkingStatus = false;
+    }
+  }
+
+  function startBackgroundChecks() {
+    checkTokenStatus(false);
+    if (bgPollStarted) return;
+    bgPollStarted = true;
+
+    setInterval(() => {
+      if (!document.hidden) checkTokenStatus(false);
+    }, BACKGROUND_POLL_MS);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checkTokenStatus(false);
+    });
+    window.addEventListener("focus", () => {
+      checkTokenStatus(false);
+    });
   }
 
   window.PortalApp = window.PortalApp || {};
-  window.PortalApp.AuthPrompt = { open, close, checkOnBoot };
+  window.PortalApp.AuthPrompt = { open, close, checkOnBoot: () => checkTokenStatus(true) };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", checkOnBoot);
+    document.addEventListener("DOMContentLoaded", startBackgroundChecks);
   } else {
-    checkOnBoot();
+    startBackgroundChecks();
   }
 })();
