@@ -1000,7 +1000,8 @@ var EfpTaskHelpers = (function () {
     "canceledreviewed": true,
     "cancelledreviewed": true,
     "complete": true,
-    "completed": true
+    "completed": true,
+    "closed": true
   };
 
   function isExcludedStatusValue(val) {
@@ -1036,48 +1037,53 @@ var EfpTaskHelpers = (function () {
     var maxPages = o.maxPages || 5;
     var extraFilter = String(o.extraFilter || "").trim();
     var siteId = V3Config.getSiteId();
-    var closedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'reviewed') or (obj/status eq 'canceled') or (obj/status eq 'canceled-reviewed'))";
+    var closedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'closed') or (obj/status eq 'reviewed') or (obj/status eq 'canceled') or (obj/status eq 'canceled-reviewed'))";
+    var sinceIso = new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+    var dateFilter = "obj/modifieddt ge " + sinceIso;
 
+    function runClosedQuery(filterExtra) {
+      return HttpClient.fetchODataTasks({
+        maxPages: maxPages,
+        singlePage: false,
+        top: 100,
+        siteFilter: closedFilter,
+        extraFilter: filterExtra || "",
+        orderBy: "obj/gridproperties/displayidnumber desc"
+      });
+    }
+
+    var combinedExtra = extraFilter ? ("(" + dateFilter + ") and (" + extraFilter + ")") : dateFilter;
+    var res = runClosedQuery(combinedExtra);
+    if (!res.ok && !res.authError && res.httpStatus === 400 && extraFilter) {
+      res = runClosedQuery(dateFilter);
+    }
+    if (!res.ok && !res.authError && res.httpStatus === 400) {
+      res = runClosedQuery("");
+    }
+    if (!res || !res.ok) {
+      var err = new Error((res && res.error) || "Closed tasks OData query failed.");
+      err.httpStatus = (res && res.httpStatus) || 0;
+      err.authError = Boolean(res && res.authError);
+      throw err;
+    }
+
+    var rows = Array.isArray(res.rows) ? res.rows : [];
     var kept = [];
-    try {
-      for (var page = 0; page < maxPages; page++) {
-        var res = HttpClient.fetchODataTasks({
-          singlePage: true,
-          top: 100,
-          skip: page * 100,
-          siteFilter: closedFilter,
-          extraFilter: extraFilter,
-          orderBy: "obj/modifieddt desc"
-        });
-        if (!res.ok && !res.authError && res.httpStatus === 400 && extraFilter) {
-          extraFilter = "";
-          res = HttpClient.fetchODataTasks({
-            singlePage: true,
-            top: 100,
-            skip: page * 100,
-            siteFilter: closedFilter,
-            orderBy: "obj/modifieddt desc"
-          });
-        }
-        if (!res || !res.ok || !Array.isArray(res.rows) || !res.rows.length) break;
-
-        var crossedCutoff = false;
-        for (var i = 0; i < res.rows.length; i++) {
-          var r = res.rows[i] || {};
-          if (r.meta && r.meta.isDeleted) continue;
-          var obj = (r && r.obj) ? r.obj : r;
-          var modTs = Date.parse(obj.modifieddt || obj.completeddt || obj.createddt || "") || 0;
-          var closedTs = Date.parse(obj.completeddt || obj.modifieddt || obj.createddt || "") || 0;
-          if (modTs && modTs < sinceMs) {
-            crossedCutoff = true;
-          }
-          if (closedTs >= sinceMs) {
-            kept.push(r);
-          }
-        }
-        if (crossedCutoff || res.rows.length < 100) break;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i] || {};
+      if (r.meta && r.meta.isDeleted) continue;
+      var obj = (r && r.obj) ? r.obj : r;
+      var modTs = Date.parse(obj.modifieddt || "") || 0;
+      var compRaw = String(obj.completeddt || "").trim();
+      var compTs = Date.parse(compRaw) || 0;
+      // Only let completeddt override/extend modifieddt when it carries an explicit time component
+      // (date-only strings parse as 00:00:00Z = 18:00 CST the prior evening).
+      var compHasTime = /T\d{2}:\d{2}/.test(compRaw);
+      var closedTs = Math.max(modTs, compHasTime ? compTs : 0) || compTs || Date.parse(obj.createddt || "") || 0;
+      if (closedTs >= sinceMs) {
+        kept.push(r);
       }
-    } catch (_) {}
+    }
     return kept;
   }
 
@@ -1476,8 +1482,8 @@ var BacklogSync = (function () {
     } catch (err) {
       result = {
         ok: false,
-        httpStatus: 0,
-        authError: false,
+        httpStatus: (err && err.httpStatus) || 0,
+        authError: Boolean(err && err.authError),
         error: String(err && err.message ? err.message : err)
       };
     }
@@ -1733,8 +1739,8 @@ var StatusSync = (function () {
     } catch (err) {
       result = {
         ok: false,
-        httpStatus: 0,
-        authError: false,
+        httpStatus: (err && err.httpStatus) || 0,
+        authError: Boolean(err && err.authError),
         error: String(err && err.message ? err.message : err)
       };
     }
