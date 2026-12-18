@@ -189,14 +189,11 @@
 
     const totalCompleted = buckets.reduce((acc, b) => acc + (b.completed || 0), 0);
     const totalCreated = buckets.reduce((acc, b) => acc + (b.created || 0), 0);
-    const net = totalCreated - totalCompleted;
-    const netLabel = (net > 0 ? `+${net}` : String(net));
 
     if (summaryEl) {
       summaryEl.innerHTML = `
         <span class="mc-stat is-green">Completed: <strong>${esc(totalCompleted)}</strong></span>
         <span class="mc-stat is-red">Reactive Created: <strong>${esc(totalCreated)}</strong></span>
-        <span class="mc-stat is-net">Net: <strong>${esc(netLabel)}</strong></span>
       `;
     }
 
