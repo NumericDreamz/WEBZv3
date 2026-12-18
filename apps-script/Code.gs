@@ -1124,10 +1124,21 @@ var EfpTaskHelpers = (function () {
     return map;
   }
 
+  function getDailyResetStartMs(nowDate) {
+    var now = nowDate || new Date();
+    var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
+    // Daily completed/closed window resets each morning at 06:00 AM America/Chicago
+    var targetDay = (hour < 6) ? new Date(now.getTime() - 86400000) : now;
+    var ymd = Utilities.formatDate(targetDay, "America/Chicago", "yyyy-MM-dd");
+    var offset = Utilities.formatDate(targetDay, "America/Chicago", "XXX");
+    return Date.parse(ymd + "T06:00:00" + offset) || 0;
+  }
+
   return {
     isClosedOrCanceled: isClosedOrCanceled,
     matchesSublocation200: matchesSublocation200,
     fetchClosedTasksSince: fetchClosedTasksSince,
+    getDailyResetStartMs: getDailyResetStartMs,
     getPeopleNameMap: getPeopleNameMap
   };
 })();
@@ -1136,12 +1147,12 @@ var EfpTaskHelpers = (function () {
  * 6. BacklogSync (isolated eFactoryPro OData + /children -> backlogState_v3)
  *    Filters:
  *      1) Status NOT IN (Canceled, Reviewed, Canceled-Reviewed, Completed, Closed)
- *         — PLUS keeps tasks closed during the current work week (Mon 05:00 CT) flagged "complete"
+ *         — PLUS keeps tasks closed today since 06:00 AM CT flagged "complete"
  *      2) Task Type != PM
  *      3) Sublocation contains "200"
  *      4) Description does NOT start with ACI, PdM, or MHM (even with 0564_/200 prefix)
  *    Auto Status rules:
- *      - Completed/Reviewed/Canceled/Canceled-Reviewed -> "complete"
+ *      - Completed/Closed/Reviewed/Canceled/Canceled-Reviewed -> "complete"
  *      - Active partneeds where allocated < requested -> "on_order"
  *      - Active partneeds where allocated >= requested -> "scheduled"
  *      - No active partneeds + labor or note within 24h -> "in_progress"
@@ -1192,20 +1203,8 @@ var BacklogSync = (function () {
     return isBacklogAreaCandidate(raw);
   }
 
-  function getWorkWeekStartMs(nowDate) {
-    var now = nowDate || new Date();
-    var dow = parseInt(Utilities.formatDate(now, "America/Chicago", "u"), 10);
-    var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
-    // Keep last week's completed items visible until Monday 05:00 AM CT; clear on first sync >= Mon 05:00 CT
-    var daysBack = (dow === 1 && hour < 5) ? 7 : (dow - 1);
-    var targetDay = new Date(now.getTime() - daysBack * 86400000);
-    var ymd = Utilities.formatDate(targetDay, "America/Chicago", "yyyy-MM-dd");
-    var offset = Utilities.formatDate(targetDay, "America/Chicago", "XXX");
-    return Date.parse(ymd + "T05:00:00" + offset) || 0;
-  }
-
-  function fetchWeeklyClosedTasks(weekStartMs) {
-    return EfpTaskHelpers.fetchClosedTasksSince(weekStartMs, {
+  function fetchDailyClosedTasks(dailyStartMs) {
+    return EfpTaskHelpers.fetchClosedTasksSince(dailyStartMs, {
       maxPages: 3,
       extraFilter: "obj/type ne 'pm'"
     }).filter(isBacklogAreaCandidate);
@@ -1409,15 +1408,15 @@ var BacklogSync = (function () {
         result = res;
       } else {
         var nowMs = Date.now();
-        var weekStartMs = getWorkWeekStartMs(new Date(nowMs));
+        var dailyStartMs = EfpTaskHelpers.getDailyResetStartMs(new Date(nowMs));
         var allRows = res.rows || [];
         var openChosen = allRows.filter(isBacklogCandidate);
-        var closedThisWeek = fetchWeeklyClosedTasks(weekStartMs);
+        var closedToday = fetchDailyClosedTasks(dailyStartMs);
 
-        // Merge open + closed-this-week tasks without duplicates
+        // Merge open + closed-today tasks without duplicates
         var combined = [];
         var seenIds = {};
-        openChosen.concat(closedThisWeek).forEach(function (t) {
+        openChosen.concat(closedToday).forEach(function (t) {
           var o = (t && t.obj) ? t.obj : (t || {});
           var tid = String(t.id || o.id || o.displayid || "").trim().toLowerCase();
           if (!tid || seenIds[tid]) return;
@@ -1625,16 +1624,6 @@ var StatusSync = (function () {
     ];
   }
 
-  function getDailyResetStartMs(nowDate) {
-    var now = nowDate || new Date();
-    var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
-    // Daily completed counter resets each morning at 06:00 AM America/Chicago
-    var targetDay = (hour < 6) ? new Date(now.getTime() - 86400000) : now;
-    var ymd = Utilities.formatDate(targetDay, "America/Chicago", "yyyy-MM-dd");
-    var offset = Utilities.formatDate(targetDay, "America/Chicago", "XXX");
-    return Date.parse(ymd + "T06:00:00" + offset) || 0;
-  }
-
   function mapCompletedStatusTask(raw, nowIso) {
     var r = raw || {};
     var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
@@ -1688,7 +1677,7 @@ var StatusSync = (function () {
       } else {
         var nowMs = Date.now();
         var nowIso = new Date(nowMs).toISOString();
-        var dailyStartMs = getDailyResetStartMs(new Date(nowMs));
+        var dailyStartMs = EfpTaskHelpers.getDailyResetStartMs(new Date(nowMs));
         var rawAssets = Array.isArray(res.rows) ? res.rows : [];
         var uniqueAssets = [];
         var seenAssetIds = {};
