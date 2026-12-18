@@ -10,7 +10,7 @@
 
   
   <link rel="icon" href="favicon.ico" />
-  <link rel="stylesheet" href="css/styles.css?v=20261217_04" />
+  <link rel="stylesheet" href="css/styles.css?v=20261218_02" />
 
   
   <link rel="stylesheet" href="css/nav.css?v=20260219_01" />
@@ -18,7 +18,7 @@
   <script src="js/config.js?v=20261216_01" defer></script>
   <script src="js/storage.js?v=20261216_01" defer></script>
   <script src="js/persistence.js?v=20261216_01" defer></script>
-  <script src="js/api.js?v=20261217_01" defer></script>
+  <script src="js/api.js?v=20261218_02" defer></script>
   <script src="js/authPrompt.js?v=20261217_01" defer></script>
 
   <script src="js/widgets/monthly.js?v=20260208_1" defer></script>
@@ -28,12 +28,15 @@
   <script src="js/widgets/recentTasks.js?v=20260208_1" defer></script>
   <script src="js/widgets/tier1Briefing.js?v=20260212_02" defer></script>
 
+  <!-- Current Tasks widget -->
+  <script src="js/widgets/currentTasks.js?v=20261218_02" defer></script>
+
   <!-- Backlog widget loader -->
   <script src="js/widgets/backlog.js?v=20261218_01" defer></script>
 
   <script src="js/widgets/statusMini.js?v=20261217_04" defer></script>
 
-  <script src="js/app.js?v=20260219_01" defer></script>
+  <script src="js/app.js?v=20261218_02" defer></script>
 </head>
 
 <body>
@@ -90,6 +93,21 @@
         <div id="recent-tasks-slot" class="center-widget-slot"></div>
         <div id="tier1-briefing-slot" class="center-widget-slot"></div>
       </div>
+
+      <!-- ================ CURRENT TASKS WIDGET START ================ -->
+      <section id="currentTasksWidget" class="widget currentTasksWidget" aria-label="Current Tasks">
+        <div class="ct-head">
+          <div class="ct-headLeft">
+            <div class="ct-headTitle">Current Tasks</div>
+            <span id="ctCount" class="ct-countBadge" aria-label="Active current tasks">0</span>
+          </div>
+          <button id="ctRefreshBtn" class="btn subtle" type="button">Refresh</button>
+        </div>
+        <div id="ctGrid" class="ct-grid">
+          <div class="ct-empty">Loading current tasks…</div>
+        </div>
+      </section>
+      <!-- ================= CURRENT TASKS WIDGET END ================= -->
 
       <!-- ================== BACKLOG WIDGET START ================== -->
       <section id="backlogWidget" class="widget backlogWidget">
