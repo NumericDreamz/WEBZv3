@@ -1081,10 +1081,48 @@ var EfpTaskHelpers = (function () {
     return kept;
   }
 
+  function getPeopleNameMap() {
+    var cacheProp = "V3_PEOPLE_NAME_MAP_JSON";
+    var cacheTimeProp = "V3_PEOPLE_NAME_MAP_AT_MS";
+    var nowMs = Date.now();
+    try {
+      var cachedAt = Number(V3Config.getProp(cacheTimeProp, "0")) || 0;
+      var cachedJson = V3Config.getProp(cacheProp, "");
+      if (cachedJson && cachedAt > 0 && (nowMs - cachedAt) < 12 * 3600 * 1000) {
+        return JSON.parse(cachedJson);
+      }
+    } catch (_) {}
+
+    var map = {};
+    try {
+      var res = HttpClient.fetchODataCollection(
+        "https://api.ats.k8p.efactorypro.com/people/odata/peopleworkingfromcurrentsite",
+        { maxPages: 5, expand: "obj", top: 0, siteFilter: "", extraFilter: "", orderBy: "" }
+      );
+      if (res && res.ok && Array.isArray(res.rows) && res.rows.length) {
+        for (var i = 0; i < res.rows.length; i++) {
+          var r = res.rows[i] || {};
+          var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+          var id = String(o.id || r.id || "").trim().toLowerCase();
+          var fullName = [o.firstname || "", o.lastname || ""].map(function (s) { return String(s).trim(); }).filter(Boolean).join(" ");
+          if (id && fullName) {
+            map[id] = fullName;
+          }
+        }
+        try {
+          V3Config.setProp(cacheProp, JSON.stringify(map));
+          V3Config.setProp(cacheTimeProp, String(nowMs));
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return map;
+  }
+
   return {
     isClosedOrCanceled: isClosedOrCanceled,
     matchesSublocation200: matchesSublocation200,
-    fetchClosedTasksSince: fetchClosedTasksSince
+    fetchClosedTasksSince: fetchClosedTasksSince,
+    getPeopleNameMap: getPeopleNameMap
   };
 })();
 
@@ -1108,7 +1146,7 @@ var BacklogSync = (function () {
   var HEADERS = [
     "WO", "Task Number", "Description", "Task Type", "Created",
     "Asset Description", "First Name", "Last Name", "Status",
-    "Asset ID", "Priority", "Site", "Auto Status", "Promised By Date"
+    "Asset ID", "Priority", "Site", "Auto Status", "Promised By Date", "Tech Notes"
   ];
 
   var EXCLUDED_DESC_PREFIXES = ["aci", "pdm", "mhm"];
@@ -1188,14 +1226,54 @@ var BacklogSync = (function () {
     return dates.join(", ");
   }
 
-  function evaluateTaskDetails(rawTask, children, nowMs) {
+  function extractTechNotes(ch, peopleMap) {
+    var notesArr = (ch && Array.isArray(ch.notes)) ? ch.notes : [];
+    if (!notesArr.length) return "";
+    var pMap = peopleMap || {};
+    var out = [];
+    for (var i = 0; i < notesArr.length; i++) {
+      var note = notesArr[i] || {};
+      if (note.meta && note.meta.isDeleted) continue;
+      var no = (note.obj && typeof note.obj === "object") ? note.obj : {};
+      var text = String(no.text || "").trim();
+      if (!text) continue;
+      var ts = Date.parse(no.createddt || no.modifieddt || "") || 0;
+      var dateStr = ts ? Utilities.formatDate(new Date(ts), "America/Chicago", "yyyy-MM-dd") : "";
+      var creatorId = String(no.createdby || no.modifiedby || "").trim().toLowerCase();
+      var author = creatorId && pMap[creatorId] ? pMap[creatorId] : "";
+      out.push({
+        id: "efp_" + String(note.id || no.id || i),
+        date: dateStr,
+        createdAt: ts,
+        author: author,
+        text: text,
+        source: "efp"
+      });
+    }
+    if (!out.length) return "";
+    out.sort(function (a, b) {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+    if (out.length > 25) out = out.slice(out.length - 25);
+    var json = JSON.stringify(out);
+    while (json.length > 40000 && out.length > 1) {
+      out.shift();
+      json = JSON.stringify(out);
+    }
+    return json;
+  }
+
+  function evaluateTaskDetails(rawTask, children, nowMs, peopleMap) {
+    var ch = (children && typeof children === "object") ? children : null;
+    var techNotesJson = extractTechNotes(ch, peopleMap);
+
     if (EfpTaskHelpers.isClosedOrCanceled(rawTask)) {
-      return { autoStatus: "complete", promisedByDate: "" };
+      return { autoStatus: "complete", promisedByDate: "", techNotesJson: techNotesJson };
     }
 
     var o = (rawTask && rawTask.obj) ? rawTask.obj : (rawTask || {});
     var gp = o.gridproperties || {};
-    var ch = (children && typeof children === "object") ? children : null;
 
     // 1. Check active partneeds
     var rawParts = (ch && Array.isArray(ch.partneeds)) ? ch.partneeds : [];
@@ -1233,10 +1311,11 @@ var BacklogSync = (function () {
       if (unallocatedParts.length > 0) {
         return {
           autoStatus: "on_order",
-          promisedByDate: summarizePromisedByDate(unallocatedParts)
+          promisedByDate: summarizePromisedByDate(unallocatedParts),
+          techNotesJson: techNotesJson
         };
       }
-      return { autoStatus: "scheduled", promisedByDate: "" };
+      return { autoStatus: "scheduled", promisedByDate: "", techNotesJson: techNotesJson };
     }
 
     // 2. No active parts on order -> inspect labor entries and notes within the past 24 hours
@@ -1274,10 +1353,10 @@ var BacklogSync = (function () {
     }
 
     if (hasRecentLabor || hasRecentNote) {
-      return { autoStatus: "in_progress", promisedByDate: "" };
+      return { autoStatus: "in_progress", promisedByDate: "", techNotesJson: techNotesJson };
     }
 
-    return { autoStatus: "awaiting_parts", promisedByDate: "" };
+    return { autoStatus: "awaiting_parts", promisedByDate: "", techNotesJson: techNotesJson };
   }
 
   function mapBacklogItem(raw, evalRes) {
@@ -1307,7 +1386,8 @@ var BacklogSync = (function () {
       HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
       HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"]),
       String(ev.autoStatus || ""),
-      String(ev.promisedByDate || "")
+      String(ev.promisedByDate || ""),
+      String(ev.techNotesJson || "")
     ];
   }
 
@@ -1353,11 +1433,10 @@ var BacklogSync = (function () {
           return na - nb;
         });
 
-        // Fetch /children (partneeds, labor, notes) concurrently only for open Backlog items
+        // Fetch /children (partneeds, labor, notes) concurrently for Backlog items (including weekly Complete)
         var childUrls = [];
         var urlByTaskId = {};
-        combined.forEach(function (t) {
-          if (EfpTaskHelpers.isClosedOrCanceled(t)) return;
+        combined.slice(0, 40).forEach(function (t) {
           var o = (t && t.obj) ? t.obj : (t || {});
           var tid = String(t.id || o.id || "").trim();
           if (!tid) return;
@@ -1366,13 +1445,14 @@ var BacklogSync = (function () {
           urlByTaskId[tid.toLowerCase()] = cUrl;
         });
         var childrenByUrl = HttpClient.fetchJsonBatch(childUrls);
+        var peopleMap = EfpTaskHelpers.getPeopleNameMap();
 
         var rows = combined.map(function (t) {
           var o = (t && t.obj) ? t.obj : (t || {});
           var tid = String(t.id || o.id || "").trim().toLowerCase();
           var cUrl = urlByTaskId[tid] || "";
           var children = cUrl ? (childrenByUrl[cUrl] || null) : null;
-          var evalRes = evaluateTaskDetails(t, children, nowMs);
+          var evalRes = evaluateTaskDetails(t, children, nowMs, peopleMap);
           return mapBacklogItem(t, evalRes);
         });
 
