@@ -26,6 +26,7 @@ var V3Config = (function () {
     backlog: "backlogState_v3",
     status: "statusMonitor_v3",
     currentTasks: "currentTasks_v3",
+    metrics: "metricsDaily_v3",
     syncHealth: "syncHealth_v3"
   };
 
@@ -903,6 +904,106 @@ var SheetStore = (function () {
     return { ok: true, columns: headers, items: items };
   }
 
+  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
+
+  function readMetrics() {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
+    var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+    if (!sheet) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [], todayYmd: todayYmd };
+
+    var items = [];
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r] || [];
+      var dateRaw = row[0];
+      var ymd = (dateRaw instanceof Date)
+        ? Utilities.formatDate(dateRaw, "America/Chicago", "yyyy-MM-dd")
+        : String(dateRaw || "").trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+
+      var createdHours = [];
+      var completedHours = [];
+      try { createdHours = JSON.parse(String(row[3] || "[]")); } catch (_) {}
+      try { completedHours = JSON.parse(String(row[4] || "[]")); } catch (_) {}
+      if (!Array.isArray(createdHours) || createdHours.length !== 24) createdHours = new Array(24).fill(0);
+      if (!Array.isArray(completedHours) || completedHours.length !== 24) completedHours = new Array(24).fill(0);
+
+      items.push({
+        date: ymd,
+        reactiveCreated: Number(row[1] || 0) || 0,
+        completed: Number(row[2] || 0) || 0,
+        createdHourly: createdHours.map(function (n) { return Number(n || 0) || 0; }),
+        completedHourly: completedHours.map(function (n) { return Number(n || 0) || 0; }),
+        updatedAt: toDisplayValue(row[5] || "")
+      });
+    }
+
+    items.sort(function (a, b) { return a.date.localeCompare(b.date); });
+    return { ok: true, columns: headers, items: items, todayYmd: todayYmd };
+  }
+
+  function upsertMetricsDailyRows(bucketMap, nowIso) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      throw new Error("busy_lock_timeout");
+    }
+    try {
+      var sheet = getOrCreateSheet(V3Config.SHEETS.metrics, METRICS_HEADERS);
+      var values = sheet.getDataRange().getValues();
+      var byDate = {};
+
+      for (var r = 1; r < values.length; r++) {
+        var row = values[r] || [];
+        var d = row[0];
+        var ymd = (d instanceof Date)
+          ? Utilities.formatDate(d, "America/Chicago", "yyyy-MM-dd")
+          : String(d || "").trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+        byDate[ymd] = [
+          ymd,
+          Number(row[1] || 0) || 0,
+          Number(row[2] || 0) || 0,
+          String(row[3] || "[]"),
+          String(row[4] || "[]"),
+          toDisplayValue(row[5] || "")
+        ];
+      }
+
+      var stamp = nowIso || new Date().toISOString();
+      Object.keys(bucketMap || {}).forEach(function (ymd) {
+        var b = bucketMap[ymd];
+        if (!b) return;
+        byDate[ymd] = [
+          ymd,
+          Number(b.reactiveCreated || 0) || 0,
+          Number(b.completed || 0) || 0,
+          JSON.stringify(b.createdHourly || new Array(24).fill(0)),
+          JSON.stringify(b.completedHourly || new Array(24).fill(0)),
+          stamp
+        ];
+      });
+
+      var dates = Object.keys(byDate).sort();
+      var rows = dates.map(function (ymd) { return byDate[ymd]; });
+      var output = [METRICS_HEADERS].concat(rows);
+      sheet.clearContents();
+      var range = sheet.getRange(1, 1, output.length, METRICS_HEADERS.length);
+      sheet.getRange(1, 1, output.length, 1).setNumberFormat("@");
+      range.setValues(output);
+      return { ok: true, totalDays: rows.length, updatedDays: Object.keys(bucketMap || {}).length };
+    } finally {
+      try { lock.releaseLock(); } catch (_) {}
+    }
+  }
+
   function readCurrentTasks(limit) {
     var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.currentTasks);
     if (!sheet) return { ok: true, columns: [], items: [] };
@@ -931,6 +1032,106 @@ var SheetStore = (function () {
     }
 
     return { ok: true, columns: headers, items: items };
+  }
+
+  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
+
+  function readMetrics() {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
+    var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+    if (!sheet) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [], todayYmd: todayYmd };
+
+    var items = [];
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r] || [];
+      var dateRaw = row[0];
+      var ymd = (dateRaw instanceof Date)
+        ? Utilities.formatDate(dateRaw, "America/Chicago", "yyyy-MM-dd")
+        : String(dateRaw || "").trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+
+      var createdHours = [];
+      var completedHours = [];
+      try { createdHours = JSON.parse(String(row[3] || "[]")); } catch (_) {}
+      try { completedHours = JSON.parse(String(row[4] || "[]")); } catch (_) {}
+      if (!Array.isArray(createdHours) || createdHours.length !== 24) createdHours = new Array(24).fill(0);
+      if (!Array.isArray(completedHours) || completedHours.length !== 24) completedHours = new Array(24).fill(0);
+
+      items.push({
+        date: ymd,
+        reactiveCreated: Number(row[1] || 0) || 0,
+        completed: Number(row[2] || 0) || 0,
+        createdHourly: createdHours.map(function (n) { return Number(n || 0) || 0; }),
+        completedHourly: completedHours.map(function (n) { return Number(n || 0) || 0; }),
+        updatedAt: toDisplayValue(row[5] || "")
+      });
+    }
+
+    items.sort(function (a, b) { return a.date.localeCompare(b.date); });
+    return { ok: true, columns: headers, items: items, todayYmd: todayYmd };
+  }
+
+  function upsertMetricsDailyRows(bucketMap, nowIso) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      throw new Error("busy_lock_timeout");
+    }
+    try {
+      var sheet = getOrCreateSheet(V3Config.SHEETS.metrics, METRICS_HEADERS);
+      var values = sheet.getDataRange().getValues();
+      var byDate = {};
+
+      for (var r = 1; r < values.length; r++) {
+        var row = values[r] || [];
+        var d = row[0];
+        var ymd = (d instanceof Date)
+          ? Utilities.formatDate(d, "America/Chicago", "yyyy-MM-dd")
+          : String(d || "").trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+        byDate[ymd] = [
+          ymd,
+          Number(row[1] || 0) || 0,
+          Number(row[2] || 0) || 0,
+          String(row[3] || "[]"),
+          String(row[4] || "[]"),
+          toDisplayValue(row[5] || "")
+        ];
+      }
+
+      var stamp = nowIso || new Date().toISOString();
+      Object.keys(bucketMap || {}).forEach(function (ymd) {
+        var b = bucketMap[ymd];
+        if (!b) return;
+        byDate[ymd] = [
+          ymd,
+          Number(b.reactiveCreated || 0) || 0,
+          Number(b.completed || 0) || 0,
+          JSON.stringify(b.createdHourly || new Array(24).fill(0)),
+          JSON.stringify(b.completedHourly || new Array(24).fill(0)),
+          stamp
+        ];
+      });
+
+      var dates = Object.keys(byDate).sort();
+      var rows = dates.map(function (ymd) { return byDate[ymd]; });
+      var output = [METRICS_HEADERS].concat(rows);
+      sheet.clearContents();
+      var range = sheet.getRange(1, 1, output.length, METRICS_HEADERS.length);
+      sheet.getRange(1, 1, output.length, 1).setNumberFormat("@");
+      range.setValues(output);
+      return { ok: true, totalDays: rows.length, updatedDays: Object.keys(bucketMap || {}).length };
+    } finally {
+      try { lock.releaseLock(); } catch (_) {}
+    }
   }
 
   function readStatusMonitor() {
@@ -969,6 +1170,106 @@ var SheetStore = (function () {
     });
 
     return { ok: true, columns: headers, items: items };
+  }
+
+  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
+
+  function readMetrics() {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
+    var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+    if (!sheet) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: METRICS_HEADERS, items: [], todayYmd: todayYmd };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [], todayYmd: todayYmd };
+
+    var items = [];
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r] || [];
+      var dateRaw = row[0];
+      var ymd = (dateRaw instanceof Date)
+        ? Utilities.formatDate(dateRaw, "America/Chicago", "yyyy-MM-dd")
+        : String(dateRaw || "").trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+
+      var createdHours = [];
+      var completedHours = [];
+      try { createdHours = JSON.parse(String(row[3] || "[]")); } catch (_) {}
+      try { completedHours = JSON.parse(String(row[4] || "[]")); } catch (_) {}
+      if (!Array.isArray(createdHours) || createdHours.length !== 24) createdHours = new Array(24).fill(0);
+      if (!Array.isArray(completedHours) || completedHours.length !== 24) completedHours = new Array(24).fill(0);
+
+      items.push({
+        date: ymd,
+        reactiveCreated: Number(row[1] || 0) || 0,
+        completed: Number(row[2] || 0) || 0,
+        createdHourly: createdHours.map(function (n) { return Number(n || 0) || 0; }),
+        completedHourly: completedHours.map(function (n) { return Number(n || 0) || 0; }),
+        updatedAt: toDisplayValue(row[5] || "")
+      });
+    }
+
+    items.sort(function (a, b) { return a.date.localeCompare(b.date); });
+    return { ok: true, columns: headers, items: items, todayYmd: todayYmd };
+  }
+
+  function upsertMetricsDailyRows(bucketMap, nowIso) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      throw new Error("busy_lock_timeout");
+    }
+    try {
+      var sheet = getOrCreateSheet(V3Config.SHEETS.metrics, METRICS_HEADERS);
+      var values = sheet.getDataRange().getValues();
+      var byDate = {};
+
+      for (var r = 1; r < values.length; r++) {
+        var row = values[r] || [];
+        var d = row[0];
+        var ymd = (d instanceof Date)
+          ? Utilities.formatDate(d, "America/Chicago", "yyyy-MM-dd")
+          : String(d || "").trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+        byDate[ymd] = [
+          ymd,
+          Number(row[1] || 0) || 0,
+          Number(row[2] || 0) || 0,
+          String(row[3] || "[]"),
+          String(row[4] || "[]"),
+          toDisplayValue(row[5] || "")
+        ];
+      }
+
+      var stamp = nowIso || new Date().toISOString();
+      Object.keys(bucketMap || {}).forEach(function (ymd) {
+        var b = bucketMap[ymd];
+        if (!b) return;
+        byDate[ymd] = [
+          ymd,
+          Number(b.reactiveCreated || 0) || 0,
+          Number(b.completed || 0) || 0,
+          JSON.stringify(b.createdHourly || new Array(24).fill(0)),
+          JSON.stringify(b.completedHourly || new Array(24).fill(0)),
+          stamp
+        ];
+      });
+
+      var dates = Object.keys(byDate).sort();
+      var rows = dates.map(function (ymd) { return byDate[ymd]; });
+      var output = [METRICS_HEADERS].concat(rows);
+      sheet.clearContents();
+      var range = sheet.getRange(1, 1, output.length, METRICS_HEADERS.length);
+      sheet.getRange(1, 1, output.length, 1).setNumberFormat("@");
+      range.setValues(output);
+      return { ok: true, totalDays: rows.length, updatedDays: Object.keys(bucketMap || {}).length };
+    } finally {
+      try { lock.releaseLock(); } catch (_) {}
+    }
   }
 
   function replaceTableRows(sheetName, headers, rowArrays) {
@@ -1012,6 +1313,8 @@ var SheetStore = (function () {
     patchKvState: patchKvState,
     readBacklog: readBacklog,
     readCurrentTasks: readCurrentTasks,
+    readMetrics: readMetrics,
+    upsertMetricsDailyRows: upsertMetricsDailyRows,
     readStatusMonitor: readStatusMonitor,
     replaceTableRows: replaceTableRows,
     replaceTableRowsIfChanged: replaceTableRowsIfChanged
@@ -2036,6 +2339,265 @@ var CurrentTasksSync = (function () {
 })();
 
 /* ============================================================================
+ * 7c. MetricsSync (Plant 200 hourly/daily reactive created vs completed -> metricsDaily_v3)
+ *    - Reactive Created: Non-PM Plant 200 tasks (excludes ACI/PdM/MHM), bucketed by createddt (CT)
+ *    - Completed: All Plant 200 tasks (PMs & PdMs included) with status completed/closed/reviewed,
+ *      bucketed by completeddt/modifieddt (CT)
+ * ============================================================================ */
+var MetricsSync = (function () {
+  var MODULE_NAME = "metrics";
+  var COMPLETED_STATUSES = {
+    "complete": true,
+    "completed": true,
+    "closed": true,
+    "reviewed": true
+  };
+
+  function makeEmptyDayBucket() {
+    return {
+      reactiveCreated: 0,
+      completed: 0,
+      createdHourly: new Array(24).fill(0),
+      completedHourly: new Array(24).fill(0)
+    };
+  }
+
+  function addDaysYmd(ymd, deltaDays) {
+    var parts = String(ymd || "").split("-");
+    var utcNoon = Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0);
+    return Utilities.formatDate(new Date(utcNoon + deltaDays * 86400000), "UTC", "yyyy-MM-dd");
+  }
+
+  function enumerateDates(startYmd, endYmd) {
+    var list = [];
+    var cur = startYmd;
+    var guard = 0;
+    while (cur <= endYmd && guard < 400) {
+      list.push(cur);
+      cur = addDaysYmd(cur, 1);
+      guard++;
+    }
+    return list;
+  }
+
+  function getChicagoDayBounds(startYmd, endYmd) {
+    // Convert YYYY-MM-DD 00:00 CT cleanly using noon anchor offset check
+    function dayStartMs(ymd) {
+      var p = ymd.split("-");
+      var noonUtc = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 18, 0, 0));
+      var offset = Utilities.formatDate(noonUtc, "America/Chicago", "XXX");
+      return Date.parse(ymd + "T00:00:00" + offset) || 0;
+    }
+    var startMs = dayStartMs(startYmd);
+    var nextDayYmd = addDaysYmd(endYmd, 1);
+    var endMs = dayStartMs(nextDayYmd);
+    return {
+      startMs: startMs,
+      endMs: endMs,
+      startIso: new Date(startMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      endIso: new Date(endMs).toISOString().replace(/\.\d{3}Z$/, "Z")
+    };
+  }
+
+  function toChicagoBucketKey(tsMs) {
+    var formatted = Utilities.formatDate(new Date(tsMs), "America/Chicago", "yyyy-MM-dd HH");
+    var spaceIdx = formatted.indexOf(" ");
+    return {
+      ymd: formatted.slice(0, spaceIdx),
+      hour: Math.min(23, Math.max(0, parseInt(formatted.slice(spaceIdx + 1), 10) || 0))
+    };
+  }
+
+  function isMetricsCompletedTask(raw) {
+    if (raw && raw.meta && raw.meta.isDeleted) return false;
+    var o = (raw && raw.obj) ? raw.obj : (raw || {});
+    var st = String(o.status || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!COMPLETED_STATUSES[st]) return false;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    return EfpTaskHelpers.matchesSublocation200(o, ae);
+  }
+
+  function resolveCompletedTs(o) {
+    var modTs = Date.parse(o.modifieddt || "") || 0;
+    var compRaw = String(o.completeddt || "").trim();
+    var compTs = Date.parse(compRaw) || 0;
+    var compHasTime = /T\d{2}:\d{2}/.test(compRaw);
+    return (compHasTime ? compTs : 0) || modTs || compTs || Date.parse(o.createddt || "") || 0;
+  }
+
+  function fetchAllWindowTasks(siteFilter, dateFilter, fallbackExtra) {
+    var res = HttpClient.fetchODataTasks({
+      maxPages: 15,
+      top: 100,
+      siteFilter: siteFilter,
+      extraFilter: fallbackExtra ? ("(" + dateFilter + ") and (" + fallbackExtra + ")") : dateFilter,
+      orderBy: "obj/gridproperties/displayidnumber desc"
+    });
+    if (!res.ok && !res.authError && res.httpStatus === 400 && fallbackExtra) {
+      res = HttpClient.fetchODataTasks({
+        maxPages: 15,
+        top: 100,
+        siteFilter: siteFilter,
+        extraFilter: dateFilter,
+        orderBy: "obj/gridproperties/displayidnumber desc"
+      });
+    }
+    return res;
+  }
+
+  function syncMetricsWindow(startYmd, endYmd, opts) {
+    var o = opts || {};
+    var recordHealth = o.recordHealth !== false;
+    var result;
+    try {
+      var siteId = V3Config.getSiteId();
+      var bounds = getChicagoDayBounds(startYmd, endYmd);
+      var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+      var capEndYmd = (endYmd > todayYmd) ? todayYmd : endYmd;
+
+      var createdRes = fetchAllWindowTasks(
+        "obj/siteid eq '" + siteId + "'",
+        "(obj/createddt ge " + bounds.startIso + ") and (obj/createddt lt " + bounds.endIso + ")",
+        "obj/type ne 'pm'"
+      );
+      if (!createdRes.ok) {
+        result = createdRes;
+      } else {
+        var completedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'closed') or (obj/status eq 'reviewed'))";
+        var completedRes = fetchAllWindowTasks(
+          completedFilter,
+          "(obj/modifieddt ge " + bounds.startIso + ") and (obj/modifieddt lt " + bounds.endIso + ")",
+          ""
+        );
+        if (!completedRes.ok) {
+          result = completedRes;
+        } else {
+          var bucketMap = {};
+          enumerateDates(startYmd, capEndYmd).forEach(function (ymd) {
+            bucketMap[ymd] = makeEmptyDayBucket();
+          });
+
+          var seenCreated = {};
+          var createdRows = Array.isArray(createdRes.rows) ? createdRes.rows : [];
+          for (var i = 0; i < createdRows.length; i++) {
+            var cr = createdRows[i] || {};
+            if (!EfpTaskHelpers.isReactive200AreaCandidate(cr)) continue;
+            var co = (cr.obj && typeof cr.obj === "object") ? cr.obj : cr;
+            var cid = String(cr.id || co.id || co.displayid || "").trim().toLowerCase();
+            if (!cid || seenCreated[cid]) continue;
+            seenCreated[cid] = true;
+
+            var cwo = (co.gridproperties && co.gridproperties.workorder) || {};
+            var cTs = Date.parse(co.createddt || cwo.createddt || "") || 0;
+            if (!cTs || cTs < bounds.startMs || cTs >= bounds.endMs) continue;
+            var ck = toChicagoBucketKey(cTs);
+            if (!bucketMap[ck.ymd]) continue;
+            bucketMap[ck.ymd].reactiveCreated += 1;
+            bucketMap[ck.ymd].createdHourly[ck.hour] += 1;
+          }
+
+          var seenCompleted = {};
+          var completedRows = Array.isArray(completedRes.rows) ? completedRes.rows : [];
+          for (var j = 0; j < completedRows.length; j++) {
+            var dr = completedRows[j] || {};
+            if (!isMetricsCompletedTask(dr)) continue;
+            var doObj = (dr.obj && typeof dr.obj === "object") ? dr.obj : dr;
+            var did = String(dr.id || doObj.id || doObj.displayid || "").trim().toLowerCase();
+            if (!did || seenCompleted[did]) continue;
+            seenCompleted[did] = true;
+
+            var dTs = resolveCompletedTs(doObj);
+            if (!dTs || dTs < bounds.startMs || dTs >= bounds.endMs) continue;
+            var dk = toChicagoBucketKey(dTs);
+            if (!bucketMap[dk.ymd]) continue;
+            bucketMap[dk.ymd].completed += 1;
+            bucketMap[dk.ymd].completedHourly[dk.hour] += 1;
+          }
+
+          var writeRes = SheetStore.upsertMetricsDailyRows(bucketMap, new Date().toISOString());
+          var totalCreated = 0;
+          var totalCompleted = 0;
+          Object.keys(bucketMap).forEach(function (ymd) {
+            totalCreated += bucketMap[ymd].reactiveCreated;
+            totalCompleted += bucketMap[ymd].completed;
+          });
+
+          result = {
+            ok: true,
+            httpStatus: 200,
+            startYmd: startYmd,
+            endYmd: capEndYmd,
+            updatedDays: writeRes.updatedDays,
+            recordCount: writeRes.totalDays,
+            windowCreated: totalCreated,
+            windowCompleted: totalCompleted
+          };
+        }
+      }
+    } catch (err) {
+      result = {
+        ok: false,
+        httpStatus: (err && err.httpStatus) || 0,
+        authError: Boolean(err && err.authError),
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+
+    if (recordHealth) {
+      try { SyncHealth.recordModuleHealth(MODULE_NAME, result); } catch (_) {}
+    }
+    return result;
+  }
+
+  function getMonthRangeYmd(ym) {
+    var m = String(ym || "").trim().match(/^(\d{4})-(\d{2})$/);
+    if (!m) return null;
+    var yr = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    if (mo < 1 || mo > 12) return null;
+    var lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    return {
+      startYmd: yr + "-" + pad(mo) + "-01",
+      endYmd: yr + "-" + pad(mo) + "-" + pad(lastDay)
+    };
+  }
+
+  function syncRecentMetrics() {
+    var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+    var startYmd = addDaysYmd(todayYmd, -6);
+    var res = syncMetricsWindow(startYmd, todayYmd, { recordHealth: true });
+    if (res && res.ok) {
+      try { V3Config.setProp("V3_LAST_METRICS_SYNC_MS", String(Date.now())); } catch (_) {}
+    }
+    return res;
+  }
+
+  function syncMetricsByOptions(opts) {
+    var o = opts || {};
+    var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+    if (o.month) {
+      var mr = getMonthRangeYmd(o.month);
+      if (!mr) return { ok: false, error: "Invalid month format (expected YYYY-MM)." };
+      if (mr.startYmd > todayYmd) return { ok: true, skippedFuture: true, startYmd: mr.startYmd, endYmd: mr.endYmd };
+      var endCapped = (mr.endYmd > todayYmd) ? todayYmd : mr.endYmd;
+      return syncMetricsWindow(mr.startYmd, endCapped, { recordHealth: true });
+    }
+    if (o.startDate && o.endDate) {
+      return syncMetricsWindow(String(o.startDate).slice(0, 10), String(o.endDate).slice(0, 10), { recordHealth: true });
+    }
+    return syncRecentMetrics();
+  }
+
+  return {
+    syncRecentMetrics: syncRecentMetrics,
+    syncMetricsWindow: syncMetricsWindow,
+    syncMetricsByOptions: syncMetricsByOptions
+  };
+})();
+
+/* ============================================================================
  * 8. Router & Scheduled Trigger Entrypoints
  * ============================================================================ */
 function jsonOut(obj, callbackName) {
@@ -2091,6 +2653,9 @@ function doGet(e) {
       var ctLimit = parseInt(String(p.limit || "200"), 10);
       if (isNaN(ctLimit) || ctLimit < 1) ctLimit = 200;
       return jsonOut(SheetStore.readCurrentTasks(ctLimit), cb);
+    }
+    if (action === "metrics") {
+      return jsonOut(SheetStore.readMetrics(), cb);
     }
     if (action === "status" || action === "status_get") {
       return jsonOut(SheetStore.readStatusMonitor(), cb);
@@ -2168,6 +2733,9 @@ function doPost(e) {
       if (target === "all" || target === "currenttasks" || target === "current_tasks") {
         results.currentTasks = CurrentTasksSync.syncCurrentTasks();
       }
+      if (target === "all" || target === "metrics") {
+        results.metrics = MetricsSync.syncMetricsByOptions(payloadBody);
+      }
       if (target === "all" || target === "status" || target === "statusmonitor") {
         var lastStatusMs = Number(V3Config.getProp("V3_LAST_STATUS_SYNC_MS", "0")) || 0;
         if (!forceSync && lastStatusMs > 0 && (Date.now() - lastStatusMs) < 45000) {
@@ -2216,7 +2784,11 @@ function scheduledBacklogSync(e) {
   if (!shouldRunScheduledModule(e, "V3_LAST_BACKLOG_SYNC_MS", 30 * 60 * 1000)) {
     return { ok: true, skippedOffShift: true };
   }
-  return BacklogSync.syncBacklog();
+  var blRes = BacklogSync.syncBacklog();
+  try {
+    MetricsSync.syncRecentMetrics();
+  } catch (_) {}
+  return blRes;
 }
 
 function scheduledStatusSync(e) {
@@ -2243,10 +2815,27 @@ function scheduledCurrentTasksSync(e) {
   return CurrentTasksSync.syncCurrentTasks();
 }
 
+function scheduledMetricsSync(e) {
+  if (!shouldRunScheduledModule(e, "V3_LAST_METRICS_SYNC_MS", 30 * 60 * 1000)) {
+    return { ok: true, skippedOffShift: true };
+  }
+  return MetricsSync.syncRecentMetrics();
+}
+
+function backfillMetrics2026() {
+  var out = [];
+  for (var m = 1; m <= 12; m++) {
+    var ym = "2026-" + (m < 10 ? "0" : "") + m;
+    out.push(MetricsSync.syncMetricsByOptions({ month: ym }));
+  }
+  return out;
+}
+
 function scheduledSyncAll() {
   return {
     backlog: BacklogSync.syncBacklog(),
     currentTasks: CurrentTasksSync.syncCurrentTasks(),
+    metrics: MetricsSync.syncRecentMetrics(),
     statusMonitor: StatusSync.syncStatusMonitor()
   };
 }
