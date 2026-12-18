@@ -32,6 +32,9 @@
       window.PortalWidgets.RecentTasks?.init("recent-tasks-slot");
       window.PortalWidgets.Tier1Briefing?.init("tier1-briefing-slot");
 
+      // Current Tasks tile widget (above backlog)
+      window.PortalWidgets.CurrentTasks?.init("currentTasksWidget");
+
       // ✅ Backlog widget (fills #backlogList inside your existing section)
       window.PortalWidgets.Backlog?.init("backlogList", { limit: 50 });
 
