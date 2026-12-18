@@ -435,6 +435,7 @@ var HttpClient = (function () {
       singlePage: Boolean(o.singlePage),
       expand: o.expand !== undefined ? o.expand : V3Config.DEFAULTS.odataExpand,
       top: o.top !== undefined ? o.top : odataCfg.odataTop,
+      skip: o.skip || 0,
       siteFilter: o.siteFilter !== undefined ? o.siteFilter : odataCfg.odataFilter,
       extraFilter: o.extraFilter || "",
       orderBy: o.orderBy !== undefined ? o.orderBy : odataCfg.odataOrderBy,
@@ -986,28 +987,9 @@ var SheetStore = (function () {
 })();
 
 /* ============================================================================
- * 6. BacklogSync (isolated eFactoryPro OData + /children -> backlogState_v3)
- *    Filters:
- *      1) Status NOT IN (Canceled, Reviewed, Canceled-Reviewed, Completed, Closed)
- *         — PLUS keeps tasks closed during the current work week (Mon 05:00 CT) flagged "complete"
- *      2) Task Type != PM
- *      3) Sublocation contains "200"
- *      4) Description does NOT start with ACI, PdM, or MHM (even with 0564_/200 prefix)
- *    Auto Status rules:
- *      - Completed/Reviewed/Canceled/Canceled-Reviewed -> "complete"
- *      - Active partneeds where allocated < requested -> "on_order"
- *      - Active partneeds where allocated >= requested -> "scheduled"
- *      - No active partneeds + labor or note within 24h -> "in_progress"
- *      - Otherwise (no active parts, no labor/notes in 24h) -> "awaiting_parts" ("Attention Required")
+ * 5b. EfpTaskHelpers (shared status, sublocation-200 & closed-window query helpers)
  * ============================================================================ */
-var BacklogSync = (function () {
-  var MODULE_NAME = "backlog";
-  var HEADERS = [
-    "WO", "Task Number", "Description", "Task Type", "Created",
-    "Asset Description", "First Name", "Last Name", "Status",
-    "Asset ID", "Priority", "Site", "Auto Status"
-  ];
-
+var EfpTaskHelpers = (function () {
   var EXCLUDED_STATUSES = {
     "closed": true,
     "canceled": true,
@@ -1020,8 +1002,6 @@ var BacklogSync = (function () {
     "complete": true,
     "completed": true
   };
-
-  var EXCLUDED_DESC_PREFIXES = ["aci", "pdm", "mhm"];
 
   function isExcludedStatusValue(val) {
     var s = String(val || "").trim().toLowerCase().replace(/\s*-\s*/g, "-");
@@ -1051,6 +1031,88 @@ var BacklogSync = (function () {
     return false;
   }
 
+  function fetchClosedTasksSince(sinceMs, opts) {
+    var o = opts || {};
+    var maxPages = o.maxPages || 5;
+    var extraFilter = String(o.extraFilter || "").trim();
+    var siteId = V3Config.getSiteId();
+    var closedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'reviewed') or (obj/status eq 'canceled') or (obj/status eq 'canceled-reviewed'))";
+
+    var kept = [];
+    try {
+      for (var page = 0; page < maxPages; page++) {
+        var res = HttpClient.fetchODataTasks({
+          singlePage: true,
+          top: 100,
+          skip: page * 100,
+          siteFilter: closedFilter,
+          extraFilter: extraFilter,
+          orderBy: "obj/modifieddt desc"
+        });
+        if (!res.ok && !res.authError && res.httpStatus === 400 && extraFilter) {
+          extraFilter = "";
+          res = HttpClient.fetchODataTasks({
+            singlePage: true,
+            top: 100,
+            skip: page * 100,
+            siteFilter: closedFilter,
+            orderBy: "obj/modifieddt desc"
+          });
+        }
+        if (!res || !res.ok || !Array.isArray(res.rows) || !res.rows.length) break;
+
+        var crossedCutoff = false;
+        for (var i = 0; i < res.rows.length; i++) {
+          var r = res.rows[i] || {};
+          if (r.meta && r.meta.isDeleted) continue;
+          var obj = (r && r.obj) ? r.obj : r;
+          var modTs = Date.parse(obj.modifieddt || obj.completeddt || obj.createddt || "") || 0;
+          var closedTs = Date.parse(obj.completeddt || obj.modifieddt || obj.createddt || "") || 0;
+          if (modTs && modTs < sinceMs) {
+            crossedCutoff = true;
+          }
+          if (closedTs >= sinceMs) {
+            kept.push(r);
+          }
+        }
+        if (crossedCutoff || res.rows.length < 100) break;
+      }
+    } catch (_) {}
+    return kept;
+  }
+
+  return {
+    isClosedOrCanceled: isClosedOrCanceled,
+    matchesSublocation200: matchesSublocation200,
+    fetchClosedTasksSince: fetchClosedTasksSince
+  };
+})();
+
+/* ============================================================================
+ * 6. BacklogSync (isolated eFactoryPro OData + /children -> backlogState_v3)
+ *    Filters:
+ *      1) Status NOT IN (Canceled, Reviewed, Canceled-Reviewed, Completed, Closed)
+ *         — PLUS keeps tasks closed during the current work week (Mon 05:00 CT) flagged "complete"
+ *      2) Task Type != PM
+ *      3) Sublocation contains "200"
+ *      4) Description does NOT start with ACI, PdM, or MHM (even with 0564_/200 prefix)
+ *    Auto Status rules:
+ *      - Completed/Reviewed/Canceled/Canceled-Reviewed -> "complete"
+ *      - Active partneeds where allocated < requested -> "on_order"
+ *      - Active partneeds where allocated >= requested -> "scheduled"
+ *      - No active partneeds + labor or note within 24h -> "in_progress"
+ *      - Otherwise (no active parts, no labor/notes in 24h) -> "awaiting_parts" ("Attention Required")
+ * ============================================================================ */
+var BacklogSync = (function () {
+  var MODULE_NAME = "backlog";
+  var HEADERS = [
+    "WO", "Task Number", "Description", "Task Type", "Created",
+    "Asset Description", "First Name", "Last Name", "Status",
+    "Asset ID", "Priority", "Site", "Auto Status"
+  ];
+
+  var EXCLUDED_DESC_PREFIXES = ["aci", "pdm", "mhm"];
+
   function isBacklogAreaCandidate(raw) {
     var meta = (raw && raw.meta) || {};
     if (meta.isDeleted) return false;
@@ -1066,7 +1128,7 @@ var BacklogSync = (function () {
     if (oType === "pm" || (!oType && woType === "pm")) return false;
 
     // Rule 3: Sublocation contains "200"
-    if (!matchesSublocation200(o, ae)) return false;
+    if (!EfpTaskHelpers.matchesSublocation200(o, ae)) return false;
 
     // Rule 4: Description does not start with ACI, PdM, or MHM (including optional leading "0564_" / "200 " prefix)
     var desc = String(HttpClient.pick(o, ["description"]) || "").trim().toLowerCase();
@@ -1082,7 +1144,7 @@ var BacklogSync = (function () {
   }
 
   function isBacklogCandidate(raw) {
-    if (isClosedOrCanceled(raw)) return false;
+    if (EfpTaskHelpers.isClosedOrCanceled(raw)) return false;
     return isBacklogAreaCandidate(raw);
   }
 
@@ -1099,44 +1161,14 @@ var BacklogSync = (function () {
   }
 
   function fetchWeeklyClosedTasks(weekStartMs) {
-    try {
-      var siteId = V3Config.getSiteId();
-      var closedFilter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'completed') or (obj/status eq 'reviewed') or (obj/status eq 'canceled') or (obj/status eq 'canceled-reviewed'))";
-      var res = HttpClient.fetchODataTasks({
-        maxPages: 2,
-        top: 100,
-        siteFilter: closedFilter,
-        extraFilter: "obj/type ne 'pm'",
-        orderBy: "obj/modifieddt desc"
-      });
-      if (!res.ok && !res.authError && res.httpStatus === 400) {
-        res = HttpClient.fetchODataTasks({
-          maxPages: 2,
-          top: 100,
-          siteFilter: closedFilter,
-          orderBy: "obj/modifieddt desc"
-        });
-      }
-      if (!res || !res.ok || !Array.isArray(res.rows)) return [];
-
-      var kept = [];
-      for (var i = 0; i < res.rows.length; i++) {
-        var r = res.rows[i];
-        if (!isBacklogAreaCandidate(r)) continue;
-        var o = (r && r.obj) ? r.obj : (r || {});
-        var ts = Date.parse(o.modifieddt || o.completeddt || o.createddt || "") || 0;
-        if (ts >= weekStartMs) {
-          kept.push(r);
-        }
-      }
-      return kept;
-    } catch (_) {
-      return [];
-    }
+    return EfpTaskHelpers.fetchClosedTasksSince(weekStartMs, {
+      maxPages: 3,
+      extraFilter: "obj/type ne 'pm'"
+    }).filter(isBacklogAreaCandidate);
   }
 
   function computeAutoStatus(rawTask, children, nowMs) {
-    if (isClosedOrCanceled(rawTask)) {
+    if (EfpTaskHelpers.isClosedOrCanceled(rawTask)) {
       return "complete";
     }
 
@@ -1292,7 +1324,7 @@ var BacklogSync = (function () {
         var childUrls = [];
         var urlByTaskId = {};
         combined.forEach(function (t) {
-          if (isClosedOrCanceled(t)) return;
+          if (EfpTaskHelpers.isClosedOrCanceled(t)) return;
           var o = (t && t.obj) ? t.obj : (t || {});
           var tid = String(t.id || o.id || "").trim();
           if (!tid) return;
@@ -1474,6 +1506,60 @@ var StatusSync = (function () {
     ];
   }
 
+  function getDailyResetStartMs(nowDate) {
+    var now = nowDate || new Date();
+    var hour = parseInt(Utilities.formatDate(now, "America/Chicago", "HH"), 10);
+    // Daily completed counter resets each morning at 06:00 AM America/Chicago
+    var targetDay = (hour < 6) ? new Date(now.getTime() - 86400000) : now;
+    var ymd = Utilities.formatDate(targetDay, "America/Chicago", "yyyy-MM-dd");
+    var offset = Utilities.formatDate(targetDay, "America/Chicago", "XXX");
+    return Date.parse(ymd + "T06:00:00" + offset) || 0;
+  }
+
+  function mapCompletedStatusTask(raw, nowIso) {
+    var r = raw || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    var closedIso = HttpClient.pick(o, ["completeddt", "modifieddt", "createddt"]) || nowIso;
+    var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["displayid"]);
+    var taskType = String(HttpClient.pick(o, ["type"]) || HttpClient.pick(wo, ["type"]) || "").trim().toUpperCase();
+    var notesParts = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; });
+    var siteLabel = HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"]);
+    var m = String(siteLabel).match(/^(\d{3,6})\b/);
+    var siteCode = (m && m[1]) ? m[1] : siteLabel;
+
+    return [
+      woNum,
+      HttpClient.pick(ae, ["displayid"]),
+      HttpClient.pick(ae, ["secondaryid", "displayid"]),
+      HttpClient.pick(ae, ["description"]),
+      siteCode,
+      HttpClient.pick(ae, ["sublocationname"]) || HttpClient.pick(ae, ["description"]),
+      HttpClient.pick(ae, ["buildinglocation"]),
+      "Up",
+      "Complete",
+      HttpClient.pick(o, ["description"]),
+      HttpClient.pick(ae, ["criticality"]),
+      HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
+      taskType,
+      HttpClient.pick(gp, ["jobplandisplayid"]),
+      HttpClient.pick(wo, ["createddt"]) || HttpClient.pick(o, ["createddt"]),
+      closedIso,
+      "",
+      closedIso,
+      "",
+      notesParts.join(" — "),
+      "eFactoryPro Tasks (200 Daily Completed)", "", "", "",
+      HttpClient.pick(o, ["createddt"]) || closedIso,
+      nowIso,
+      closedIso,
+      "", ""
+    ];
+  }
+
   function syncStatusMonitor() {
     var result;
     try {
@@ -1481,7 +1567,9 @@ var StatusSync = (function () {
       if (!res.ok) {
         result = res;
       } else {
-        var nowIso = new Date().toISOString();
+        var nowMs = Date.now();
+        var nowIso = new Date(nowMs).toISOString();
+        var dailyStartMs = getDailyResetStartMs(new Date(nowMs));
         var rawAssets = Array.isArray(res.rows) ? res.rows : [];
         var uniqueAssets = [];
         var seenAssetIds = {};
@@ -1494,12 +1582,24 @@ var StatusSync = (function () {
         }
 
         var taskByAsset = fetchOpenTasksByAssetId(uniqueAssets);
-        var mapped = uniqueAssets.map(function (asset) {
+        var mappedDownReduced = uniqueAssets.map(function (asset) {
           var aid = String((asset && asset.id) || "").trim().toLowerCase();
           return mapStatusAsset(asset, taskByAsset[aid] || null, nowIso);
         });
 
-        var stablePayload = mapped.map(function (row) { return row.slice(0, 24); });
+        // Include all Plant 200 completed/reviewed/canceled tasks since 06:00 AM CT today (PMs & PdMs included)
+        var completedToday = EfpTaskHelpers.fetchClosedTasksSince(dailyStartMs, { maxPages: 5 }).filter(function (t) {
+          var o = (t && t.obj) ? t.obj : (t || {});
+          var gp = o.gridproperties || {};
+          var ae = gp.assignedentity || {};
+          return EfpTaskHelpers.matchesSublocation200(o, ae);
+        });
+        var mappedCompleted = completedToday.map(function (t) {
+          return mapCompletedStatusTask(t, nowIso);
+        });
+
+        var mapped = mappedDownReduced.concat(mappedCompleted);
+        var stablePayload = mapped.map(function (row) { return [row.slice(0, 24), row[26]]; });
         var writeRes = SheetStore.replaceTableRowsIfChanged(
           V3Config.SHEETS.status,
           HEADERS,
@@ -1507,11 +1607,13 @@ var StatusSync = (function () {
           "V3_LAST_STATUS_HASH",
           stablePayload
         );
-        try { V3Config.setProp("V3_LAST_STATUS_SYNC_MS", String(Date.now())); } catch (_) {}
+        try { V3Config.setProp("V3_LAST_STATUS_SYNC_MS", String(nowMs)); } catch (_) {}
         result = {
           ok: true,
           httpStatus: res.httpStatus,
           recordCount: mapped.length,
+          downReducedCount: mappedDownReduced.length,
+          daily200CompletedCount: mappedCompleted.length,
           skippedSheetWrite: Boolean(writeRes && writeRes.skippedSheetWrite)
         };
       }
