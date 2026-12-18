@@ -1016,6 +1016,10 @@ body{
   color: #b5e3ff;
   border-color: #2c6c9e;
 }
+.backlogValue .bl-pbdMissing{
+  color: var(--badDot, #ff5c5c);
+  font-weight: 800;
+}
 
 .backlogToggle{
   width: 28px;
