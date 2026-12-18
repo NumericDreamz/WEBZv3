@@ -204,6 +204,32 @@
     slot.innerHTML = p ? `<div class="backlogStatusPill ${esc(p.cls)}">${esc(p.text)}</div>` : "";
   }
 
+  function formatPromisedByHtml(rawVal) {
+    const tokens = String(rawVal || "").split(",").map(s => s.trim()).filter(Boolean);
+    if (!tokens.length) return "";
+    return tokens.map(tok => {
+      if (tok.toLowerCase() === "awaiting pbd") {
+        return `<span class="bl-pbdMissing">Awaiting PBD</span>`;
+      }
+      const m = tok.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (m) {
+        try {
+          const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+          return esc(dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }));
+        } catch (_) {}
+      }
+      if (/^\d{4}-\d{2}-\d{2}T/.test(tok)) {
+        const ms = Date.parse(tok);
+        if (Number.isFinite(ms)) {
+          try {
+            return esc(new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Chicago" }));
+          } catch (_) {}
+        }
+      }
+      return esc(tok);
+    }).join(", ");
+  }
+
   function buildDetailsHtml(item, columns) {
     const raw = (item && typeof item === "object") ? item : {};
     const ignore = new Set([
@@ -227,11 +253,17 @@
     let html = `<div class="backlogCard">`;
     for (const k of keys) {
       const val = normalizeValue(raw[k]);
+      const isPbd = String(k).toLowerCase() === "promised by date";
+      if (isPbd && !val.trim()) continue;
+
       const isEmpty = !val.trim();
+      const renderedVal = isPbd
+        ? formatPromisedByHtml(val)
+        : esc(isEmpty ? "—" : val);
       html += `
         <div class="backlogField">
           <div class="backlogLabel" title="${esc(k)}">${esc(k)}</div>
-          <div class="backlogValue ${isEmpty ? "is-empty" : ""}">${esc(isEmpty ? "—" : val)}</div>
+          <div class="backlogValue ${isEmpty ? "is-empty" : ""}">${renderedVal}</div>
         </div>`;
     }
     html += `</div>`;
