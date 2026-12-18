@@ -180,7 +180,8 @@
     ]);
     const ignoreLower = new Set([
       "backlog status",
-      "auto status"
+      "auto status",
+      "tech notes"
     ]);
 
     let keys = Array.isArray(columns) && columns.length
