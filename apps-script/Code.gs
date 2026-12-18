@@ -1745,11 +1745,21 @@ var BacklogSync = (function () {
     return isBacklogAreaCandidate(raw);
   }
 
+  function isCreatedBeforeDailyWindow(raw, dailyStartMs) {
+    var o = (raw && raw.obj) ? raw.obj : (raw || {});
+    var gp = o.gridproperties || {};
+    var wo = gp.workorder || {};
+    var createdMs = Date.parse(o.createddt || wo.createddt || "") || 0;
+    return !createdMs || createdMs < dailyStartMs;
+  }
+
   function fetchDailyClosedTasks(dailyStartMs) {
     return EfpTaskHelpers.fetchClosedTasksSince(dailyStartMs, {
       maxPages: 3,
       extraFilter: "obj/type ne 'pm'"
-    }).filter(isBacklogAreaCandidate);
+    }).filter(function (t) {
+      return isBacklogAreaCandidate(t) && isCreatedBeforeDailyWindow(t, dailyStartMs);
+    });
   }
 
   function mapBacklogItem(raw, evalRes) {
@@ -1798,7 +1808,9 @@ var BacklogSync = (function () {
         var nowMs = Date.now();
         var dailyStartMs = EfpTaskHelpers.getDailyResetStartMs(new Date(nowMs));
         var allRows = res.rows || [];
-        var openChosen = allRows.filter(isBacklogCandidate);
+        var openChosen = allRows.filter(function (t) {
+          return isBacklogCandidate(t) && isCreatedBeforeDailyWindow(t, dailyStartMs);
+        });
         var closedToday = fetchDailyClosedTasks(dailyStartMs);
 
         // Merge open + closed-today tasks without duplicates
