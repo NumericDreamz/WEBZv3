@@ -1108,7 +1108,7 @@ var BacklogSync = (function () {
   var HEADERS = [
     "WO", "Task Number", "Description", "Task Type", "Created",
     "Asset Description", "First Name", "Last Name", "Status",
-    "Asset ID", "Priority", "Site", "Auto Status"
+    "Asset ID", "Priority", "Site", "Auto Status", "Promised By Date"
   ];
 
   var EXCLUDED_DESC_PREFIXES = ["aci", "pdm", "mhm"];
@@ -1167,9 +1167,30 @@ var BacklogSync = (function () {
     }).filter(isBacklogAreaCandidate);
   }
 
-  function computeAutoStatus(rawTask, children, nowMs) {
+  function summarizePromisedByDate(unallocatedParts) {
+    if (!unallocatedParts || !unallocatedParts.length) return "";
+    var dates = [];
+    var seen = {};
+    var hasMissing = false;
+    for (var i = 0; i < unallocatedParts.length; i++) {
+      var raw = String((unallocatedParts[i] && unallocatedParts[i].promisedbydt) || "").trim();
+      var dateOnly = raw ? raw.slice(0, 10) : "";
+      if (!dateOnly) {
+        hasMissing = true;
+      } else if (!seen[dateOnly]) {
+        seen[dateOnly] = true;
+        dates.push(dateOnly);
+      }
+    }
+    dates.sort();
+    if (!dates.length) return "Awaiting PBD";
+    if (hasMissing) return dates.join(", ") + ", Awaiting PBD";
+    return dates.join(", ");
+  }
+
+  function evaluateTaskDetails(rawTask, children, nowMs) {
     if (EfpTaskHelpers.isClosedOrCanceled(rawTask)) {
-      return "complete";
+      return { autoStatus: "complete", promisedByDate: "" };
     }
 
     var o = (rawTask && rawTask.obj) ? rawTask.obj : (rawTask || {});
@@ -1179,6 +1200,7 @@ var BacklogSync = (function () {
     // 1. Check active partneeds
     var rawParts = (ch && Array.isArray(ch.partneeds)) ? ch.partneeds : [];
     var activeParts = [];
+    var unallocatedParts = [];
     for (var i = 0; i < rawParts.length; i++) {
       var pn = rawParts[i] || {};
       if (pn.meta && pn.meta.isDeleted) continue;
@@ -1196,16 +1218,25 @@ var BacklogSync = (function () {
       }
       var issued = Number(qtyObj.issued || 0) || 0;
       var covered = Math.max(allocSum, issued);
-      activeParts.push({ requested: requested, allocated: covered });
+      var item = {
+        requested: requested,
+        allocated: covered,
+        promisedbydt: HttpClient.pick(po, ["promisedbydt"])
+      };
+      activeParts.push(item);
+      if (covered < requested) {
+        unallocatedParts.push(item);
+      }
     }
 
     if (activeParts.length > 0) {
-      for (var p = 0; p < activeParts.length; p++) {
-        if (activeParts[p].allocated < activeParts[p].requested) {
-          return "on_order";
-        }
+      if (unallocatedParts.length > 0) {
+        return {
+          autoStatus: "on_order",
+          promisedByDate: summarizePromisedByDate(unallocatedParts)
+        };
       }
-      return "scheduled";
+      return { autoStatus: "scheduled", promisedByDate: "" };
     }
 
     // 2. No active parts on order -> inspect labor entries and notes within the past 24 hours
@@ -1243,18 +1274,19 @@ var BacklogSync = (function () {
     }
 
     if (hasRecentLabor || hasRecentNote) {
-      return "in_progress";
+      return { autoStatus: "in_progress", promisedByDate: "" };
     }
 
-    return "awaiting_parts";
+    return { autoStatus: "awaiting_parts", promisedByDate: "" };
   }
 
-  function mapBacklogItem(raw, autoStatus) {
+  function mapBacklogItem(raw, evalRes) {
     var r = raw || {};
     var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
     var gp = o.gridproperties || {};
     var ae = gp.assignedentity || {};
     var wo = gp.workorder || {};
+    var ev = evalRes || {};
 
     var taskNum = HttpClient.pick(o, ["displayid"]) || HttpClient.pick(gp, ["displayidnumber"]) || HttpClient.pick(r, ["displayid", "id"]);
     var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["workorderid"]);
@@ -1274,7 +1306,8 @@ var BacklogSync = (function () {
       HttpClient.pick(ae, ["secondaryid", "displayid"]),
       HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
       HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"]),
-      String(autoStatus || "")
+      String(ev.autoStatus || ""),
+      String(ev.promisedByDate || "")
     ];
   }
 
@@ -1339,8 +1372,8 @@ var BacklogSync = (function () {
           var tid = String(t.id || o.id || "").trim().toLowerCase();
           var cUrl = urlByTaskId[tid] || "";
           var children = cUrl ? (childrenByUrl[cUrl] || null) : null;
-          var autoStatus = computeAutoStatus(t, children, nowMs);
-          return mapBacklogItem(t, autoStatus);
+          var evalRes = evaluateTaskDetails(t, children, nowMs);
+          return mapBacklogItem(t, evalRes);
         });
 
         var writeRes = SheetStore.replaceTableRowsIfChanged(
