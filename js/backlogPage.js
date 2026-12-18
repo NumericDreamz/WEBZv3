@@ -239,7 +239,8 @@
     const ignoreLower = new Set([
       "status",
       "backlog status",
-      "auto status"
+      "auto status",
+      "tech notes"
     ]);
 
     let keys = Array.isArray(columns) && columns.length
@@ -387,8 +388,34 @@
     }).join("");
   }
 
-  function renderNotesBody(taskKey, notesMap) {
-    const notes = Array.isArray(notesMap[taskKey]) ? notesMap[taskKey].slice() : [];
+  function pickTechNotes(item) {
+    const raw = item?.["Tech Notes"] ?? item?.techNotes ?? "";
+    if (Array.isArray(raw)) return raw;
+    const s = String(raw || "").trim();
+    if (!s || s.charAt(0) !== "[") return [];
+    try {
+      const parsed = JSON.parse(s);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function renderNotesBody(taskKey, notesMap, item) {
+    const manualNotes = (Array.isArray(notesMap[taskKey]) ? notesMap[taskKey] : []).map(n => ({
+      ...n,
+      _isManual: true
+    }));
+    const efpNotes = pickTechNotes(item).map((n, i) => ({
+      id: n?.id || ("efp_" + i),
+      date: String(n?.date || ""),
+      createdAt: Number(n?.createdAt || 0),
+      author: String(n?.author || "").trim(),
+      text: String(n?.text || "").trim(),
+      _isManual: false
+    })).filter(n => n.text);
+
+    const notes = manualNotes.concat(efpNotes);
     notes.sort((a, b) => {
       const ad = String(a?.date || "");
       const bd = String(b?.date || "");
@@ -398,13 +425,19 @@
 
     if (!notes.length) return `<div class="backlogMsg">No notes yet.</div>`;
 
-    return `<ul class="bl-notesList">` + notes.map(n => `
-      <li data-note-id="${esc(n.id)}">
-        <span class="bl-noteDateTag">${esc(n.date || "????-??-??")}</span>
-        ${esc(n.text || "")}
-        <button class="bl-noteDel" type="button" data-action="del-note" aria-label="Delete note">−</button>
-      </li>
-    `).join("") + `</ul>`;
+    return `<ul class="bl-notesList">` + notes.map(n => {
+      const textHtml = esc(n.text || "").replaceAll("\n", "<br>");
+      const sourceTag = n._isManual
+        ? ""
+        : `<span class="bl-noteEfpTag">${esc(n.author ? ("EFP · " + n.author) : "EFP")}</span>`;
+      const delBtn = n._isManual
+        ? `<button class="bl-noteDel" type="button" data-action="del-note" aria-label="Delete note">−</button>`
+        : "";
+      return `
+        <li data-note-id="${esc(n.id)}" data-note-source="${n._isManual ? "manual" : "efp"}">
+          <span class="bl-noteDateTag">${esc(n.date || "????-??-??")}</span>${sourceTag}${textHtml}${delBtn}
+        </li>`;
+    }).join("") + `</ul>`;
   }
 
   function renderBacklog(host, items, columns, statusMap, notesMap) {
@@ -450,7 +483,7 @@
             <div class="bl-notesHead">
               <div class="bl-notesHeadLeft">
                 <div class="bl-notesTitle">Notes</div>
-                <div class="bl-notesHint">Stored only for this page.</div>
+                <div class="bl-notesHint">Technician notes (EFP) + personal notes.</div>
               </div>
               <div class="bl-notesHeadRight">
                 <button class="btn" type="button" data-action="open-note" aria-label="Add note">+</button>
@@ -459,7 +492,7 @@
             </div>
 
             <div class="bl-notesBody">
-              ${renderNotesBody(taskKey, notesMap)}
+              ${renderNotesBody(taskKey, notesMap, item)}
             </div>
           </div>
 
@@ -509,6 +542,14 @@
 
     let lastItems = [];
     let lastColumns = null;
+
+    function findItemByTaskKey(taskKey) {
+      for (let i = 0; i < lastItems.length; i++) {
+        const k = normalizeText(pickTask(lastItems[i])) || ("row_" + i);
+        if (k === taskKey) return lastItems[i];
+      }
+      return null;
+    }
 
     async function reload(forceSync = false) {
       if (forceSync || !host.querySelector(".backlogRow")) {
@@ -599,7 +640,7 @@
           safeSave(NOTES_KEY, notesMap);
 
           const body = row.querySelector(".bl-notesBody");
-          if (body) body.innerHTML = renderNotesBody(taskKey, notesMap);
+          if (body) body.innerHTML = renderNotesBody(taskKey, notesMap, findItemByTaskKey(taskKey));
 
           return;
         }
@@ -666,7 +707,7 @@
           // update the visible row notes
           const row = host.querySelector(`.backlogRow[data-task-key="${CSS.escape(taskKey)}"]`);
           const body = row ? row.querySelector(".bl-notesBody") : null;
-          if (body) body.innerHTML = renderNotesBody(taskKey, notesMap);
+          if (body) body.innerHTML = renderNotesBody(taskKey, notesMap, findItemByTaskKey(taskKey));
 
           closeNoteModal();
         }
