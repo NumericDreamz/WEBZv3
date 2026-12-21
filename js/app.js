@@ -35,6 +35,9 @@
       // Current Tasks tile widget (above backlog)
       window.PortalWidgets.CurrentTasks?.init("currentTasksWidget");
 
+      // Past Due PM/PdM compliance widget (below Current Tasks)
+      window.PortalWidgets.PastDue?.init("pastDueWidget");
+
       // ✅ Backlog widget (fills #backlogList inside your existing section)
       window.PortalWidgets.Backlog?.init("backlogList", { limit: 50 });
 

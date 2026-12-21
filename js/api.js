@@ -239,6 +239,31 @@
     return res;
   }
 
+  async function getPastDue(opts = {}) {
+    const limit = Number(opts.limit || 200);
+    let syncWarning = "";
+    let syncResult = null;
+
+    if (opts.forceSync) {
+      try {
+        const sr = await syncModule("pastDue");
+        syncResult = sr?.results?.pastDue || null;
+        if (syncResult && syncResult.ok === false) {
+          syncWarning = syncResult.error || "Past Due API sync failed (showing cached Sheet data).";
+        }
+      } catch (err) {
+        syncWarning = err?.message || "Past Due API sync failed (showing cached Sheet data).";
+      }
+    }
+
+    const res = await jsonpCall("past_due", { limit });
+    if (res && typeof res === "object" && syncWarning) {
+      res.syncWarning = syncWarning;
+      res.syncResult = syncResult;
+    }
+    return res;
+  }
+
   async function getMetrics(opts = {}) {
     let syncWarning = "";
     let syncResult = null;
@@ -280,6 +305,7 @@
     getBacklog,
     getStatusItems,
     getCurrentTasks,
+    getPastDue,
     getMetrics,
     syncMetricsMonth
   };
