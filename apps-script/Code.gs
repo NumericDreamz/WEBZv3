@@ -26,6 +26,7 @@ var V3Config = (function () {
     backlog: "backlogState_v3",
     status: "statusMonitor_v3",
     currentTasks: "currentTasks_v3",
+    pastDue: "pastDue_v3",
     metrics: "metricsDaily_v3",
     syncHealth: "syncHealth_v3"
   };
@@ -929,8 +930,6 @@ var SheetStore = (function () {
     return { ok: true, columns: headers, items: items };
   }
 
-  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
-
   function readMetrics() {
     var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
     var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
@@ -1058,8 +1057,6 @@ var SheetStore = (function () {
 
     return { ok: true, columns: headers, items: items };
   }
-
-  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
 
   function readMetrics() {
     var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
@@ -1197,8 +1194,6 @@ var SheetStore = (function () {
     return { ok: true, columns: headers, items: items };
   }
 
-  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
-
   function readMetrics() {
     var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.metrics);
     var todayYmd = Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
@@ -1331,6 +1326,38 @@ var SheetStore = (function () {
     return out;
   }
 
+  var METRICS_HEADERS = ["Date", "Reactive Created", "Completed", "Created Hourly", "Completed Hourly", "Updated At"];
+
+  function readPastDue(limit) {
+    var sheet = V3Config.getSpreadsheet().getSheetByName(V3Config.SHEETS.pastDue);
+    if (!sheet) return { ok: true, columns: [], items: [] };
+
+    var values = sheet.getDataRange().getValues();
+    if (!values.length) return { ok: true, columns: [], items: [] };
+
+    var headers = values[0].map(function (c, i) {
+      var s = String(c || "").trim();
+      return s || ("col" + (i + 1));
+    });
+    if (values.length < 2) return { ok: true, columns: headers, items: [] };
+
+    var max = Math.min(values.length - 1, Math.max(1, limit || 200));
+    var items = [];
+    for (var r = 1; r < values.length && items.length < max; r++) {
+      var row = values[r] || [];
+      var hasAny = row.some(function (cell) { return String(cell !== null && cell !== undefined ? cell : "").trim() !== ""; });
+      if (!hasAny) continue;
+
+      var obj = {};
+      for (var c = 0; c < headers.length; c++) {
+        obj[headers[c]] = toDisplayValue(row[c]);
+      }
+      items.push(obj);
+    }
+
+    return { ok: true, columns: headers, items: items };
+  }
+
   return {
     readKvState: readKvState,
     readKvKey: readKvKey,
@@ -1338,6 +1365,7 @@ var SheetStore = (function () {
     patchKvState: patchKvState,
     readBacklog: readBacklog,
     readCurrentTasks: readCurrentTasks,
+    readPastDue: readPastDue,
     readMetrics: readMetrics,
     upsertMetricsDailyRows: upsertMetricsDailyRows,
     readStatusMonitor: readStatusMonitor,
@@ -2376,6 +2404,185 @@ var CurrentTasksSync = (function () {
 })();
 
 /* ============================================================================
+ * 7c. PastDueSync (PM & PdM compliance finish tracker -> pastDue_v3)
+ *    - Checks Compliance Finish date (obj.compliancefinishdt) on all open PM & PdM tasks
+ *    - Includes tasks due tomorrow, due today, or past due (<= tomorrow in America/Chicago)
+ *    - Completed/closed/reviewed/canceled tasks fall off automatically
+ *    - Overdue (due date < today) flagged "past_due" (flashes red in UI)
+ * ============================================================================ */
+var PastDueSync = (function () {
+  var MODULE_NAME = "pastDue";
+  var HEADERS = [
+    "Task Number", "WO", "Description", "Task Type", "Compliance Finish",
+    "Due State", "Asset ID", "Asset Description", "Sublocation",
+    "Building Location", "Status", "Priority", "Team"
+  ];
+
+  function extractYmd(rawDt) {
+    var s = String(rawDt || "").trim();
+    if (!s) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    var isoDateOnly = s.match(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?(?:Z|[+-]00:00)?$/i);
+    if (isoDateOnly) return isoDateOnly[1];
+    var ms = Date.parse(s);
+    if (!ms || isNaN(ms)) return s.slice(0, 10);
+    return Utilities.formatDate(new Date(ms), "America/Chicago", "yyyy-MM-dd");
+  }
+
+  function addDaysToYmd(ymd, days) {
+    var m = String(ymd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return "";
+    var dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    var y = dt.getUTCFullYear();
+    var mo = String(dt.getUTCMonth() + 1);
+    if (mo.length < 2) mo = "0" + mo;
+    var d = String(dt.getUTCDate());
+    if (d.length < 2) d = "0" + d;
+    return y + "-" + mo + "-" + d;
+  }
+
+  function isPmOrPdmTask(raw) {
+    var meta = (raw && raw.meta) || {};
+    if (meta.isDeleted) return false;
+    if (EfpTaskHelpers.isClosedOrCanceled(raw)) return false;
+
+    var o = (raw && raw.obj) ? raw.obj : (raw || {});
+    var gp = o.gridproperties || {};
+    var wo = gp.workorder || {};
+
+    var oType = String(o.type || "").trim().toLowerCase();
+    var woType = String(wo.type || "").trim().toLowerCase();
+    if (oType === "pm" || oType === "pd" || oType === "pdm") return true;
+    if (!oType && (woType === "pm" || woType === "pd" || woType === "pdm")) return true;
+
+    var desc = String(HttpClient.pick(o, ["description"]) || "").trim().toLowerCase();
+    var descNoPrefix = desc.replace(/^(?:0?564|200)[\s_-]+/, "");
+    if (/^(?:pdm|mhm)\b/.test(desc) || /^(?:pdm|mhm)\b/.test(descNoPrefix)) return true;
+    return false;
+  }
+
+  function classifyDueState(dueYmd, todayYmd, tomorrowYmd) {
+    if (!dueYmd) return "";
+    if (dueYmd < todayYmd) return "past_due";
+    if (dueYmd === todayYmd) return "due_today";
+    if (dueYmd === tomorrowYmd) return "due_tomorrow";
+    return "";
+  }
+
+  function mapPastDueItem(raw, dueYmd, dueState) {
+    var r = raw || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    var taskNum = HttpClient.pick(o, ["displayid"]) || HttpClient.pick(gp, ["displayidnumber"]) || HttpClient.pick(r, ["displayid", "id"]);
+    var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["workorderid"]);
+    var taskType = String(HttpClient.pick(o, ["type"]) || HttpClient.pick(wo, ["type"]) || "").trim().toUpperCase();
+    var statusText = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; }).join(" — ");
+
+    return [
+      taskNum,
+      woNum,
+      HttpClient.pick(o, ["description"]),
+      taskType,
+      dueYmd,
+      dueState,
+      HttpClient.pick(ae, ["secondaryid", "displayid"]),
+      HttpClient.pick(ae, ["description"]) || HttpClient.pick(ae, ["sublocationname"]),
+      HttpClient.pick(ae, ["sublocationname"]),
+      HttpClient.pick(ae, ["buildinglocation"]),
+      statusText || HttpClient.pick(wo, ["status"]),
+      HttpClient.pick(wo, ["priority"]) || HttpClient.pick(o, ["priority"]),
+      HttpClient.pick(gp, ["teamname", "teamdisplayid"]) || HttpClient.pick(r, ["partition_key"])
+    ];
+  }
+
+  function syncPastDue() {
+    var result;
+    try {
+      var res = HttpClient.fetchODataTasks({
+        maxPages: 12,
+        top: 100,
+        extraFilter: "(obj/type eq 'pm') or (obj/type eq 'pd') or (obj/type eq 'pdm')"
+      });
+      if (!res.ok && !res.authError && res.httpStatus === 400) {
+        res = HttpClient.fetchODataTasks({ maxPages: 12, top: 100 });
+      }
+
+      if (!res.ok) {
+        result = res;
+      } else {
+        var now = new Date();
+        var todayYmd = Utilities.formatDate(now, "America/Chicago", "yyyy-MM-dd");
+        var tomorrowYmd = addDaysToYmd(todayYmd, 1);
+
+        var allRows = Array.isArray(res.rows) ? res.rows : [];
+        var candidates = [];
+        var seenIds = {};
+        for (var i = 0; i < allRows.length; i++) {
+          var t = allRows[i];
+          if (!isPmOrPdmTask(t)) continue;
+          var o = (t && t.obj) ? t.obj : (t || {});
+          var dueYmd = extractYmd(o.compliancefinishdt);
+          var dueState = classifyDueState(dueYmd, todayYmd, tomorrowYmd);
+          if (!dueState) continue;
+
+          var tid = String(t.id || o.id || o.displayid || "").trim().toLowerCase();
+          if (!tid || seenIds[tid]) continue;
+          seenIds[tid] = true;
+          candidates.push({ raw: t, dueYmd: dueYmd, dueState: dueState });
+        }
+
+        // Most overdue first, then ascending task number
+        candidates.sort(function (a, b) {
+          if (a.dueYmd !== b.dueYmd) return a.dueYmd < b.dueYmd ? -1 : 1;
+          var oa = (a.raw && a.raw.obj) ? a.raw.obj : (a.raw || {});
+          var ob = (b.raw && b.raw.obj) ? b.raw.obj : (b.raw || {});
+          var na = Number(oa.displayid || (oa.gridproperties && oa.gridproperties.displayidnumber) || 0) || 0;
+          var nb = Number(ob.displayid || (ob.gridproperties && ob.gridproperties.displayidnumber) || 0) || 0;
+          return na - nb;
+        });
+
+        var rows = candidates.map(function (c) {
+          return mapPastDueItem(c.raw, c.dueYmd, c.dueState);
+        });
+
+        var writeRes = SheetStore.replaceTableRowsIfChanged(
+          V3Config.SHEETS.pastDue,
+          HEADERS,
+          rows,
+          "V3_LAST_PAST_DUE_HASH",
+          rows
+        );
+        try { V3Config.setProp("V3_LAST_PAST_DUE_SYNC_MS", String(Date.now())); } catch (_) {}
+        result = {
+          ok: true,
+          httpStatus: res.httpStatus,
+          recordCount: rows.length,
+          todayYmd: todayYmd,
+          tomorrowYmd: tomorrowYmd,
+          skippedSheetWrite: Boolean(writeRes && writeRes.skippedSheetWrite)
+        };
+      }
+    } catch (err) {
+      result = {
+        ok: false,
+        httpStatus: (err && err.httpStatus) || 0,
+        authError: Boolean(err && err.authError),
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+
+    try { SyncHealth.recordModuleHealth(MODULE_NAME, result); } catch (_) {}
+    return result;
+  }
+
+  return { HEADERS: HEADERS, syncPastDue: syncPastDue };
+})();
+
+/* ============================================================================
  * 7c. MetricsSync (Plant 200 hourly/daily reactive created vs completed -> metricsDaily_v3)
  *    - Reactive Created: Non-PM Plant 200 tasks (excludes ACI/PdM/MHM), bucketed by createddt (CT)
  *    - Completed: All Plant 200 tasks (PMs & PdMs included) with status completed/closed/reviewed,
@@ -2691,6 +2898,11 @@ function doGet(e) {
       if (isNaN(ctLimit) || ctLimit < 1) ctLimit = 200;
       return jsonOut(SheetStore.readCurrentTasks(ctLimit), cb);
     }
+    if (action === "past_due" || action === "pastdue") {
+      var pdLimit = parseInt(String(p.limit || "200"), 10);
+      if (isNaN(pdLimit) || pdLimit < 1) pdLimit = 200;
+      return jsonOut(SheetStore.readPastDue(pdLimit), cb);
+    }
     if (action === "metrics") {
       return jsonOut(SheetStore.readMetrics(), cb);
     }
@@ -2770,6 +2982,9 @@ function doPost(e) {
       if (target === "all" || target === "currenttasks" || target === "current_tasks") {
         results.currentTasks = CurrentTasksSync.syncCurrentTasks();
       }
+      if (target === "all" || target === "pastdue" || target === "past_due") {
+        results.pastDue = PastDueSync.syncPastDue();
+      }
       if (target === "all" || target === "metrics") {
         results.metrics = MetricsSync.syncMetricsByOptions(payloadBody);
       }
@@ -2823,6 +3038,9 @@ function scheduledBacklogSync(e) {
   }
   var blRes = BacklogSync.syncBacklog();
   try {
+    PastDueSync.syncPastDue();
+  } catch (_) {}
+  try {
     MetricsSync.syncRecentMetrics();
   } catch (_) {}
   return blRes;
@@ -2852,6 +3070,13 @@ function scheduledCurrentTasksSync(e) {
   return CurrentTasksSync.syncCurrentTasks();
 }
 
+function scheduledPastDueSync(e) {
+  if (!shouldRunScheduledModule(e, "V3_LAST_PAST_DUE_SYNC_MS", 30 * 60 * 1000)) {
+    return { ok: true, skippedOffShift: true };
+  }
+  return PastDueSync.syncPastDue();
+}
+
 function scheduledMetricsSync(e) {
   if (!shouldRunScheduledModule(e, "V3_LAST_METRICS_SYNC_MS", 30 * 60 * 1000)) {
     return { ok: true, skippedOffShift: true };
@@ -2872,6 +3097,7 @@ function scheduledSyncAll() {
   return {
     backlog: BacklogSync.syncBacklog(),
     currentTasks: CurrentTasksSync.syncCurrentTasks(),
+    pastDue: PastDueSync.syncPastDue(),
     metrics: MetricsSync.syncRecentMetrics(),
     statusMonitor: StatusSync.syncStatusMonitor()
   };
