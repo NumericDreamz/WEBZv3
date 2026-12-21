@@ -2404,8 +2404,8 @@ var CurrentTasksSync = (function () {
 })();
 
 /* ============================================================================
- * 7c. PastDueSync (PM & PdM compliance finish tracker -> pastDue_v3)
- *    - Checks Compliance Finish date (obj.compliancefinishdt) on all open PM & PdM tasks
+ * 7c. PastDueSync (Plant 200 PM & PdM compliance finish tracker -> pastDue_v3)
+ *    - Checks Compliance Finish date (obj.compliancefinishdt) on open Plant 200 PM & PdM tasks
  *    - Includes tasks due tomorrow, due today, or past due (<= tomorrow in America/Chicago)
  *    - Completed/closed/reviewed/canceled tasks fall off automatically
  *    - Overdue (due date < today) flagged "past_due" (flashes red in UI)
@@ -2449,7 +2449,11 @@ var PastDueSync = (function () {
 
     var o = (raw && raw.obj) ? raw.obj : (raw || {});
     var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
     var wo = gp.workorder || {};
+
+    // Only Plant 200 PMs and PdMs
+    if (!EfpTaskHelpers.matchesSublocation200(o, ae)) return false;
 
     var oType = String(o.type || "").trim().toLowerCase();
     var woType = String(wo.type || "").trim().toLowerCase();
