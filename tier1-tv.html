@@ -176,18 +176,19 @@
     .tv-panel{
       display: flex;
       flex-direction: column;
+      flex: 0 1 auto;
       min-height: 0;
       min-width: 0;
       border-radius: 16px;
       background: var(--panel);
       border: 1px solid var(--border);
-      padding: 14px 16px;
+      padding: 13px 16px;
       overflow: hidden;
     }
 
-    .tv-panel.grow-sm{ flex: 0.72 1 0; }
-    .tv-panel.grow-md{ flex: 1 1 0; }
-    .tv-panel.grow-lg{ flex: 1.35 1 0; }
+    .tv-panel.tv-fill{
+      flex: 1 1 auto;
+    }
 
     .tv-panelHead{
       display: flex;
@@ -243,10 +244,14 @@
     }
 
     .tv-body{
-      flex: 1 1 auto;
+      flex: 0 1 auto;
       min-height: 0;
-      overflow: hidden;
-      position: relative;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    .tv-body::-webkit-scrollbar{
+      display: none;
     }
 
     .tv-scrollInner{
@@ -263,8 +268,7 @@
 
     /* ===== EMPTY / ALL CLEAR ===== */
     .tv-empty{
-      height: 100%;
-      min-height: 52px;
+      min-height: 44px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -509,7 +513,7 @@
   <script src="js/storage.js?v=20261216_01" defer></script>
   <script src="js/persistence.js?v=20261216_01" defer></script>
   <script src="js/api.js?v=20261221_01" defer></script>
-  <script src="js/tier1Tv.js?v=20261221_01" defer></script>
+  <script src="js/tier1Tv.js?v=20261221_02" defer></script>
 </head>
 <body>
   <div class="tv-root">
@@ -533,30 +537,30 @@
 
     <!-- Main 2-column TV grid -->
     <main class="tv-grid">
-      <!-- LEFT COLUMN: Status Monitor + Past Due PMs/PdMs -->
+      <!-- LEFT COLUMN: Status Monitor + Backlog -->
       <div class="tv-col">
-        <section class="tv-panel grow-sm" aria-label="Status Monitor 200">
+        <section class="tv-panel" aria-label="Status Monitor 200">
           <div class="tv-panelHead">
             <div class="tv-panelTitle">Status Monitor (200)</div>
             <div class="tv-panelMeta">
               <span id="tvStatusCount" class="tv-count">0</span>
             </div>
           </div>
-          <div class="tv-body" data-autoscroll="1">
+          <div class="tv-body">
             <div id="tvStatusInner" class="tv-scrollInner">
               <div class="tv-empty">Loading status…</div>
             </div>
           </div>
         </section>
 
-        <section class="tv-panel grow-lg" aria-label="Backlog Attention Required and Scheduled">
+        <section class="tv-panel tv-fill" aria-label="Backlog Attention Required and Scheduled">
           <div class="tv-panelHead">
             <div class="tv-panelTitle">Backlog — Attention Req. / Scheduled</div>
             <div class="tv-panelMeta">
               <span id="tvBacklogCount" class="tv-count">0</span>
             </div>
           </div>
-          <div class="tv-body" data-autoscroll="1">
+          <div class="tv-body">
             <div id="tvBacklogInner" class="tv-scrollInner">
               <div class="tv-empty">Loading backlog…</div>
             </div>
@@ -566,42 +570,42 @@
 
       <!-- RIGHT COLUMN: Tier 1 Notes + Current Tasks + Past Due PMs/PdMs -->
       <div class="tv-col">
-        <section class="tv-panel grow-sm" aria-label="Tier 1 Notes">
+        <section class="tv-panel" aria-label="Tier 1 Notes">
           <div class="tv-panelHead">
             <div class="tv-panelTitle">Tier 1 Notes</div>
             <div class="tv-panelMeta">
               <span id="tvNotesCount" class="tv-count">0</span>
             </div>
           </div>
-          <div class="tv-body" data-autoscroll="1">
+          <div class="tv-body">
             <div id="tvNotesInner" class="tv-scrollInner">
               <div class="tv-empty">No Tier 1 notes.</div>
             </div>
           </div>
         </section>
 
-        <section class="tv-panel grow-sm" aria-label="Current Tasks">
+        <section class="tv-panel" aria-label="Current Tasks">
           <div class="tv-panelHead">
             <div class="tv-panelTitle">Current Tasks</div>
             <div class="tv-panelMeta">
               <span id="tvCurrentCount" class="tv-count">0</span>
             </div>
           </div>
-          <div class="tv-body" data-autoscroll="1">
+          <div class="tv-body">
             <div id="tvCurrentInner" class="tv-scrollInner is-grid">
               <div class="tv-empty">Loading current tasks…</div>
             </div>
           </div>
         </section>
 
-        <section class="tv-panel grow-md" aria-label="Past Due and Due Today PMs and PdMs">
+        <section class="tv-panel tv-fill" aria-label="Past Due and Due Today PMs and PdMs">
           <div class="tv-panelHead">
             <div class="tv-panelTitle">Past Due &amp; Due Today PMs / PdMs</div>
             <div class="tv-panelMeta">
               <span id="tvPmCount" class="tv-count">0</span>
             </div>
           </div>
-          <div class="tv-body" data-autoscroll="1">
+          <div class="tv-body">
             <div id="tvPmInner" class="tv-scrollInner is-grid">
               <div class="tv-empty">Loading PMs…</div>
             </div>
