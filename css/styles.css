@@ -2053,7 +2053,7 @@ button.ct-tile:hover{
 }
 
 .pd-toggleBadge.is-collapsed{
-  animation: none !important;
+  animation: none;
   background: var(--panel2);
   border-color: var(--border);
   color: var(--text);
@@ -2063,6 +2063,15 @@ button.ct-tile:hover{
 
 .pd-toggleBadge.is-collapsed:hover{
   opacity: 0.85;
+}
+
+.pd-toggleBadge.is-overdue.is-collapsed:not(.is-empty){
+  animation: pdOverdueFlash 1.2s ease-in-out infinite;
+  background: rgba(185, 28, 28, 0.38);
+  border-color: rgba(255, 92, 92, 0.78);
+  color: #ffe0e0;
+  opacity: 0.92;
+  text-decoration: line-through;
 }
 
 :root[data-theme="light"] .pd-toggleBadge.is-overdue{
@@ -2086,6 +2095,13 @@ button.ct-tile:hover{
   background: var(--panel2);
   border-color: var(--border);
   color: var(--text);
+}
+
+:root[data-theme="light"] .pd-toggleBadge.is-overdue.is-collapsed:not(.is-empty){
+  animation-name: pdOverdueFlashLight;
+  color: #7f1d1d;
+  border-color: rgba(215, 55, 55, 0.85);
+  opacity: 0.94;
 }
 
 .pd-grid{
