@@ -1959,26 +1959,91 @@ button.ct-tile:hover{
   color: var(--text);
 }
 
-.pd-overdueBadge{
+.pd-toggles{
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pd-toggleBadge{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
-  padding: 0 8px;
+  height: 23px;
+  padding: 0 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  cursor: pointer;
+  font-family: inherit;
+  transition: opacity 0.14s ease, filter 0.14s ease, transform 0.12s ease;
+}
+
+.pd-toggleBadge:hover{
+  transform: translateY(-1px);
+}
+
+.pd-toggleBadge.is-overdue{
   background: rgba(185, 28, 28, 0.38);
   border: 1px solid rgba(255, 92, 92, 0.78);
   color: #ffe0e0;
   animation: pdOverdueFlash 1.2s ease-in-out infinite;
 }
 
-:root[data-theme="light"] .pd-overdueBadge{
+.pd-toggleBadge.is-due-today{
+  background: rgba(148, 66, 8, 0.48);
+  border: 1px solid rgba(245, 130, 32, 0.78);
+  color: #ffe4c4;
+}
+
+.pd-toggleBadge.is-due-tomorrow{
+  background: rgba(113, 92, 16, 0.38);
+  border: 1px solid rgba(234, 179, 8, 0.68);
+  color: #fef08a;
+}
+
+.pd-toggleBadge.is-empty{
+  animation: none;
+  opacity: 0.55;
+}
+
+.pd-toggleBadge.is-collapsed{
+  animation: none !important;
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.pd-toggleBadge.is-collapsed:hover{
+  opacity: 0.85;
+}
+
+:root[data-theme="light"] .pd-toggleBadge.is-overdue{
   color: #7f1d1d;
   animation-name: pdOverdueFlashLight;
+}
+
+:root[data-theme="light"] .pd-toggleBadge.is-due-today{
+  background: rgba(255, 236, 212, 0.96);
+  border-color: rgba(226, 114, 18, 0.85);
+  color: #7c2d12;
+}
+
+:root[data-theme="light"] .pd-toggleBadge.is-due-tomorrow{
+  background: rgba(254, 249, 195, 0.95);
+  border-color: rgba(202, 138, 4, 0.75);
+  color: #713f12;
+}
+
+:root[data-theme="light"] .pd-toggleBadge.is-collapsed{
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
 }
 
 .pd-grid{
