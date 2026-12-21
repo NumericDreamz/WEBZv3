@@ -1,11 +1,12 @@
 (function () {
   "use strict";
 
-  console.log("[Tier1TV] build 2026-12-21_03 loaded");
+  console.log("[Tier1TV] build 2026-12-21_04 loaded");
 
   const STATUS_KEY = "backlog_status_map_v1";
   const BRIEFING_KEY = "portal_tier1_briefing_v1";
-  const LTI_BASE_YMD = "2025-08-27"; // 481 days as of 2026-12-21
+  const LTI_STORE_KEY = "portal_lti_base_ymd_v1";
+  const LTI_DEFAULT_BASE_YMD = "2025-08-27"; // 481 days as of 2026-12-21
   const POLL_MS = 60 * 1000;
 
   function $(id) {
@@ -102,9 +103,29 @@
     return Math.max(0, Math.floor((t2 - t1) / 86400000));
   }
 
+  function getLtiBaseYmd() {
+    const raw = safeLoad(LTI_STORE_KEY);
+    const saved = String(raw?.baseYmd || "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(saved) ? saved : LTI_DEFAULT_BASE_YMD;
+  }
+
+  function formatLongDateYmd(ymd) {
+    const m = String(ymd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(ymd || "");
+    try {
+      const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+      return dt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+    } catch (_) {
+      return ymd;
+    }
+  }
+
   function updateLtiCount() {
+    const baseYmd = getLtiBaseYmd();
     const el = $("tvLtiDays");
-    if (el) el.textContent = String(computeDaysSinceYmd(LTI_BASE_YMD));
+    if (el) el.textContent = String(computeDaysSinceYmd(baseYmd));
+    const sinceEl = $("tvLtiSince");
+    if (sinceEl) sinceEl.textContent = `Since ${formatLongDateYmd(baseYmd)}`;
   }
 
   function updateClock() {
