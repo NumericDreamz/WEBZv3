@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="theme-color" content="#0b0b0b">
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tier 1 — ATS Portal</title>
+
+  <link rel="icon" href="favicon.ico" />
+  <link rel="stylesheet" href="css/styles.css?v=20261221_04" />
+  <link rel="stylesheet" href="css/nav.css?v=20260219_01" />
+
+  <style>
+    .t1-shell{
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 88px 18px 34px 18px;
+      box-sizing: border-box;
+    }
+
+    .t1-top{
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .t1-title{
+      margin: 0;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .t1-sub{
+      margin: 4px 0 0 0;
+      font-size: 12.5px;
+      opacity: 0.72;
+    }
+
+    .t1-actions{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .t1-summary{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .t1-stat{
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      text-decoration: none;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+
+    .t1-stat:hover{
+      transform: translateY(-1px);
+      border-color: var(--btnBorder);
+    }
+
+    .t1-statLabel{
+      font-size: 10.5px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.75;
+    }
+
+    .t1-statVal{
+      font-size: 24px;
+      font-weight: 900;
+      line-height: 1.1;
+    }
+
+    .t1-stat.is-alert .t1-statVal{
+      color: #ff6b6b;
+    }
+
+    .t1-stack{
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .t1-sectionHead{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .t1-sectionLeft{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .t1-sectionTitle{
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 0.01em;
+    }
+
+    .t1-badge{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .t1-hint{
+      font-size: 11.5px;
+      opacity: 0.68;
+    }
+
+    .t1-empty{
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px dashed var(--border);
+      font-size: 12.5px;
+      opacity: 0.75;
+    }
+
+    .t1-list{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .t1-statusGrid{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 10px;
+    }
+
+    .t1-statusCard{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+      color: var(--text);
+    }
+
+    .t1-statusCard.is-down{
+      background: rgba(128, 22, 22, 0.56);
+      border-color: rgba(255, 92, 92, 0.72);
+    }
+
+    .t1-statusCard.is-reduced{
+      background: rgba(148, 66, 8, 0.52);
+      border-color: rgba(245, 130, 32, 0.78);
+    }
+
+    .t1-statusCard.is-complete{
+      background: rgba(22, 101, 52, 0.34);
+      border-color: rgba(74, 222, 128, 0.55);
+    }
+
+    :root[data-theme="light"] .t1-statusCard.is-down{
+      background: rgba(255, 224, 224, 0.96);
+      border-color: rgba(215, 55, 55, 0.85);
+    }
+
+    :root[data-theme="light"] .t1-statusCard.is-reduced{
+      background: rgba(255, 236, 212, 0.96);
+      border-color: rgba(226, 114, 18, 0.85);
+    }
+
+    :root[data-theme="light"] .t1-statusCard.is-complete{
+      background: rgba(220, 252, 231, 0.95);
+      border-color: rgba(22, 163, 74, 0.7);
+    }
+
+    .t1-statusTop{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .t1-statusAsset{
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .t1-statusMeta{
+      font-size: 11.5px;
+      opacity: 0.84;
+      line-height: 1.35;
+    }
+
+    .t1-blRow{
+      display: grid;
+      grid-template-columns: 84px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+    }
+
+    .t1-blTask{
+      font-size: 13px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .t1-blMain{
+      min-width: 0;
+    }
+
+    .t1-blDesc{
+      font-size: 12.5px;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .t1-blSub{
+      font-size: 11.5px;
+      opacity: 0.78;
+      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .t1-briefingWrap .metrics-card{
+      margin: 0;
+    }
+
+    .t1-muted{
+      opacity: 0.72;
+      font-size: 11.5px;
+    }
+  </style>
+
+  <script src="js/config.js?v=20261216_01" defer></script>
+  <script src="js/storage.js?v=20261216_01" defer></script>
+  <script src="js/persistence.js?v=20261216_01" defer></script>
+  <script src="js/api.js?v=20261221_01" defer></script>
+  <script src="js/authPrompt.js?v=20261221_01" defer></script>
+  <script src="js/widgets/tier1Briefing.js?v=20260212_02" defer></script>
+  <script src="js/tier1Page.js?v=20261221_01" defer></script>
+</head>
+<body>
+  <div id="atsEnvMarker" class="ats-env-marker" aria-label="Dataset"></div>
+
+  <main class="t1-shell">
+    <div class="t1-top">
+      <div>
+        <h1 class="t1-title">Tier 1</h1>
+        <p class="t1-sub" id="t1UpdatedText">Plant 200 shift briefing snapshot</p>
+      </div>
+      <div class="t1-actions">
+        <button id="t1RefreshAllBtn" class="btn subtle" type="button">Refresh All</button>
+      </div>
+    </div>
+
+    <div class="t1-summary" aria-label="Tier 1 summary counts">
+      <a class="t1-stat" href="#t1BriefingSection">
+        <span class="t1-statLabel">Tier 1 Notes</span>
+        <span class="t1-statVal" id="t1SumBriefing">—</span>
+      </a>
+      <a class="t1-stat is-alert" href="#t1PastDueSection">
+        <span class="t1-statLabel">Past Due / Today</span>
+        <span class="t1-statVal" id="t1SumPastDue">—</span>
+      </a>
+      <a class="t1-stat" href="#t1CurrentTasksSection">
+        <span class="t1-statLabel">Current Tasks</span>
+        <span class="t1-statVal" id="t1SumCurrent">—</span>
+      </a>
+      <a class="t1-stat is-alert" href="#t1StatusSection">
+        <span class="t1-statLabel">Status Monitor (200)</span>
+        <span class="t1-statVal" id="t1SumStatus">—</span>
+      </a>
+      <a class="t1-stat" href="#t1BacklogSection">
+        <span class="t1-statLabel">Backlog (Attn / Sched)</span>
+        <span class="t1-statVal" id="t1SumBacklog">—</span>
+      </a>
+    </div>
+
+    <div class="t1-stack">
+      <!-- 1. Tier 1 Briefing Module -->
+      <section id="t1BriefingSection" class="t1-briefingWrap" aria-label="Tier 1 Briefing items">
+        <div id="t1-briefing-slot"></div>
+      </section>
+
+      <!-- 2. Past Due & Due Today PMs/PdMs -->
+      <section id="t1PastDueSection" class="widget" aria-label="Past Due and Due Today PMs and PdMs">
+        <div class="t1-sectionHead">
+          <div class="t1-sectionLeft">
+            <div class="t1-sectionTitle">Past Due &amp; Due Today PMs / PdMs</div>
+            <span id="t1PastDueCount" class="t1-badge">0</span>
+            <span class="t1-hint">Plant 200</span>
+          </div>
+        </div>
+        <div id="t1PastDueGrid" class="pd-grid">
+          <div class="t1-empty">Loading past due &amp; due today tasks…</div>
+        </div>
+      </section>
+
+      <!-- 3. Current Tasks -->
+      <section id="t1CurrentTasksSection" class="widget" aria-label="Current Tasks">
+        <div class="t1-sectionHead">
+          <div class="t1-sectionLeft">
+            <div class="t1-sectionTitle">Current Tasks</div>
+            <span id="t1CurrentCount" class="t1-badge">0</span>
+            <span class="t1-hint">Active today since 6:00 AM</span>
+          </div>
+        </div>
+        <div id="t1CurrentGrid" class="ct-grid">
+          <div class="t1-empty">Loading current tasks…</div>
+        </div>
+      </section>
+
+      <!-- 4. Status Monitor (Sublocation 200) -->
+      <section id="t1StatusSection" class="widget" aria-label="Status Monitor Plant 200">
+        <div class="t1-sectionHead">
+          <div class="t1-sectionLeft">
+            <div class="t1-sectionTitle">Status Monitor (200)</div>
+            <span id="t1StatusCount" class="t1-badge">0</span>
+            <span class="t1-hint">Sublocation contains 200</span>
+          </div>
+        </div>
+        <div id="t1StatusGrid" class="t1-statusGrid">
+          <div class="t1-empty">Loading Status Monitor…</div>
+        </div>
+      </section>
+
+      <!-- 5. Backlog: Attention Required & Scheduled -->
+      <section id="t1BacklogSection" class="widget" aria-label="Backlog Attention Required and Scheduled">
+        <div class="t1-sectionHead">
+          <div class="t1-sectionLeft">
+            <div class="t1-sectionTitle">Backlog — Attention Required &amp; Scheduled</div>
+            <span id="t1BacklogCount" class="t1-badge">0</span>
+          </div>
+        </div>
+        <div id="t1BacklogList" class="t1-list">
+          <div class="t1-empty">Loading backlog items…</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/nav.js?v=20260219_01"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
