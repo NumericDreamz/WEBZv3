@@ -260,6 +260,67 @@
       margin: 0;
     }
 
+    .t1-safetyCard{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(22, 101, 52, 0.24);
+      border: 1px solid rgba(74, 222, 128, 0.55);
+    }
+
+    :root[data-theme="light"] .t1-safetyCard{
+      background: rgba(220, 252, 231, 0.92);
+      border-color: rgba(22, 163, 74, 0.65);
+    }
+
+    .t1-safetyLabel{
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #dcfce7;
+    }
+
+    :root[data-theme="light"] .t1-safetyLabel{
+      color: #14532d;
+    }
+
+    .t1-safetySub{
+      margin-top: 2px;
+      font-size: 11.5px;
+      opacity: 0.78;
+    }
+
+    .t1-safetyVal{
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .t1-safetyNum{
+      font-size: 36px;
+      font-weight: 900;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: #4ade80;
+    }
+
+    :root[data-theme="light"] .t1-safetyNum{
+      color: #15803d;
+    }
+
+    .t1-safetyUnit{
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.85;
+    }
+
     .t1-muted{
       opacity: 0.72;
       font-size: 11.5px;
@@ -272,7 +333,7 @@
   <script src="js/api.js?v=20261221_01" defer></script>
   <script src="js/authPrompt.js?v=20261221_01" defer></script>
   <script src="js/widgets/tier1Briefing.js?v=20260212_02" defer></script>
-  <script src="js/tier1Page.js?v=20261221_02" defer></script>
+  <script src="js/tier1Page.js?v=20261221_03" defer></script>
 </head>
 <body>
   <div id="atsEnvMarker" class="ats-env-marker" aria-label="Dataset"></div>
@@ -342,6 +403,18 @@
         </div>
         <div id="t1CurrentGrid" class="ct-grid">
           <div class="t1-empty">Loading current tasks…</div>
+        </div>
+      </section>
+
+      <!-- 3b. Days Without a Lost Time Incident -->
+      <section id="t1SafetySection" class="t1-safetyCard" aria-label="Days Without a Lost Time Incident">
+        <div>
+          <div class="t1-safetyLabel">Days Without a Lost Time Incident</div>
+          <div class="t1-safetySub">Since August 27, 2025</div>
+        </div>
+        <div class="t1-safetyVal">
+          <span id="t1LtiDays" class="t1-safetyNum">481</span>
+          <span class="t1-safetyUnit">Days</span>
         </div>
       </section>
 
