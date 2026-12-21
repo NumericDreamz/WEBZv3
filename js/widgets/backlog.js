@@ -383,6 +383,29 @@
 
       const limit = opts?.limit || 50;
       const refreshBtn = document.getElementById("backlogRefreshBtn");
+      const collapseBtn = document.getElementById("backlogCollapseBtn");
+      const widgetEl = document.getElementById("backlogWidget");
+      const COLLAPSE_KEY = "backlog_items_collapsed_v1";
+
+      function applyCollapsed(isCollapsed) {
+        if (widgetEl) widgetEl.classList.toggle("is-items-collapsed", !!isCollapsed);
+        if (collapseBtn) {
+          collapseBtn.textContent = isCollapsed ? "Show Items" : "Hide Items";
+          collapseBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        }
+      }
+
+      if (collapseBtn) {
+        let initialCollapsed = false;
+        try { initialCollapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
+        applyCollapsed(initialCollapsed);
+
+        collapseBtn.addEventListener("click", () => {
+          const next = !(widgetEl && widgetEl.classList.contains("is-items-collapsed"));
+          applyCollapsed(next);
+          try { localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0"); } catch (_) {}
+        });
+      }
 
       // Expand/collapse handler (event delegation). Attach once.
       slot.addEventListener("click", (e) => {
