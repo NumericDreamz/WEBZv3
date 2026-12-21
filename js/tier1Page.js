@@ -241,7 +241,7 @@
     if (sumEl) sumEl.textContent = String(list.length);
 
     if (!list.length) {
-      grid.innerHTML = `<div class="t1-empty">No active Current Tasks right now.</div>`;
+      grid.innerHTML = `<div class="t1-empty">No active New Tasks right now.</div>`;
       return;
     }
 
@@ -418,10 +418,10 @@
 
       efp.getCurrentTasks({ forceSync, limit: 200 })
         .then((res) => {
-          if (!res || res.ok !== true) throw new Error(res?.error || "Current Tasks unavailable");
+          if (!res || res.ok !== true) throw new Error(res?.error || "New Tasks unavailable");
           renderCurrentTasks(res.items);
         })
-        .catch(() => setError("t1CurrentGrid", "t1CurrentCount", "t1SumCurrent", "Current Tasks unavailable.")),
+        .catch(() => setError("t1CurrentGrid", "t1CurrentCount", "t1SumCurrent", "New Tasks unavailable.")),
 
       efp.getStatusItems({ forceSync })
         .then((res) => {

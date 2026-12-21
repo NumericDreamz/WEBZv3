@@ -276,7 +276,7 @@
     setCount("tvCurrentCount", list.length, list.length === 0 ? "ok" : "");
 
     if (!list.length) {
-      inner.innerHTML = `<div class="tv-empty is-clear">No Active Current Tasks</div>`;
+      inner.innerHTML = `<div class="tv-empty is-clear">No Active New Tasks</div>`;
       return;
     }
 
