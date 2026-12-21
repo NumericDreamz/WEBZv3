@@ -10,7 +10,7 @@
 
   
   <link rel="icon" href="favicon.ico" />
-  <link rel="stylesheet" href="css/styles.css?v=20261218_03" />
+  <link rel="stylesheet" href="css/styles.css?v=20261221_01" />
 
   
   <link rel="stylesheet" href="css/nav.css?v=20260219_01" />
@@ -18,7 +18,7 @@
   <script src="js/config.js?v=20261216_01" defer></script>
   <script src="js/storage.js?v=20261216_01" defer></script>
   <script src="js/persistence.js?v=20261216_01" defer></script>
-  <script src="js/api.js?v=20261218_02" defer></script>
+  <script src="js/api.js?v=20261221_01" defer></script>
   <script src="js/authPrompt.js?v=20261221_01" defer></script>
 
   <script src="js/widgets/monthly.js?v=20260208_1" defer></script>
@@ -31,12 +31,15 @@
   <!-- Current Tasks widget -->
   <script src="js/widgets/currentTasks.js?v=20261218_02" defer></script>
 
+  <!-- Past Due (PM/PdM compliance finish) widget -->
+  <script src="js/widgets/pastDue.js?v=20261221_01" defer></script>
+
   <!-- Backlog widget loader -->
   <script src="js/widgets/backlog.js?v=20261218_01" defer></script>
 
   <script src="js/widgets/statusMini.js?v=20261217_04" defer></script>
 
-  <script src="js/app.js?v=20261218_02" defer></script>
+  <script src="js/app.js?v=20261221_01" defer></script>
 </head>
 
 <body>
@@ -108,6 +111,22 @@
         </div>
       </section>
       <!-- ================= CURRENT TASKS WIDGET END ================= -->
+
+      <!-- =================== PAST DUE WIDGET START ================== -->
+      <section id="pastDueWidget" class="widget pastDueWidget" aria-label="Past Due PM and PdM Tasks">
+        <div class="pd-head">
+          <div class="pd-headLeft">
+            <div class="pd-headTitle">Past Due</div>
+            <span id="pdCount" class="pd-countBadge" aria-label="Past due and due tomorrow count">0</span>
+            <span id="pdOverdueBadge" class="pd-overdueBadge" style="display:none;" aria-live="polite">0 Overdue</span>
+          </div>
+          <button id="pdRefreshBtn" class="btn subtle" type="button">Refresh</button>
+        </div>
+        <div id="pdGrid" class="pd-grid">
+          <div class="pd-empty">Loading past due tasks…</div>
+        </div>
+      </section>
+      <!-- ==================== PAST DUE WIDGET END =================== -->
 
       <!-- ================== BACKLOG WIDGET START ================== -->
       <section id="backlogWidget" class="widget backlogWidget">
