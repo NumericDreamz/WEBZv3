@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="theme-color" content="#07080a">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tier 1 Dashboard — Plant 200</title>
+  <link rel="icon" href="favicon.ico" />
+
+  <style>
+    :root{
+      --bg: #07080a;
+      --panel: #111419;
+      --panel2: #171b22;
+      --border: rgba(255,255,255,0.12);
+      --text: #f3f5f8;
+      --muted: rgba(243,245,248,0.68);
+      --red: #ff4d4d;
+      --redBg: rgba(128, 22, 22, 0.62);
+      --orange: #f59e0b;
+      --orangeBg: rgba(148, 66, 8, 0.56);
+      --green: #4ade80;
+      --greenBg: rgba(22, 101, 52, 0.42);
+      --gold: #facc15;
+    }
+
+    *{ box-sizing: border-box; }
+
+    html, body{
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @keyframes tvFlashRed{
+      0%, 100%{
+        background: rgba(88, 14, 14, 0.78);
+        border-color: rgba(255, 72, 72, 0.85);
+        box-shadow: 0 0 0 1px rgba(255, 59, 59, 0.25) inset;
+      }
+      50%{
+        background: rgba(172, 18, 18, 0.94);
+        border-color: #ff6666;
+        box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.42) inset, 0 0 22px rgba(255, 36, 36, 0.42);
+      }
+    }
+
+    .tv-root{
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 14px;
+      height: 100vh;
+      width: 100vw;
+      padding: 16px 20px;
+    }
+
+    /* ===== TOP HEADER BAR (No links back to app) ===== */
+    .tv-head{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 18px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+
+    .tv-brand{
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .tv-title{
+      font-size: clamp(22px, 2.2vw, 34px);
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .tv-sub{
+      font-size: clamp(13px, 1vw, 17px);
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .tv-headRight{
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex: 0 0 auto;
+    }
+
+    .tv-livePill{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: rgba(22, 101, 52, 0.34);
+      border: 1px solid rgba(74, 222, 128, 0.55);
+      color: #dcfce7;
+      white-space: nowrap;
+    }
+
+    .tv-livePill.is-warn{
+      background: rgba(153, 27, 27, 0.45);
+      border-color: rgba(255, 92, 92, 0.8);
+      color: #fee2e2;
+    }
+
+    .tv-liveDot{
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+    }
+
+    .tv-livePill.is-warn .tv-liveDot{
+      background: var(--red);
+      box-shadow: 0 0 8px rgba(255, 77, 77, 0.9);
+    }
+
+    .tv-clock{
+      text-align: right;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+
+    .tv-time{
+      font-size: clamp(20px, 1.8vw, 30px);
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tv-date{
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    /* ===== MAIN 2-COLUMN TV GRID ===== */
+    .tv-grid{
+      display: grid;
+      grid-template-columns: 1.12fr 1fr;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .tv-col{
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .tv-panel{
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 14px 16px;
+      overflow: hidden;
+    }
+
+    .tv-panel.grow-sm{ flex: 0.72 1 0; }
+    .tv-panel.grow-md{ flex: 1 1 0; }
+    .tv-panel.grow-lg{ flex: 1.35 1 0; }
+
+    .tv-panelHead{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      flex: 0 0 auto;
+    }
+
+    .tv-panelTitle{
+      font-size: clamp(15px, 1.15vw, 20px);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .tv-panelMeta{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .tv-count{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: 900;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+    }
+
+    .tv-count.is-alert{
+      background: rgba(185, 28, 28, 0.45);
+      border-color: rgba(255, 92, 92, 0.8);
+      color: #ffe4e4;
+    }
+
+    .tv-count.is-ok{
+      background: rgba(22, 101, 52, 0.36);
+      border-color: rgba(74, 222, 128, 0.58);
+      color: #dcfce7;
+    }
+
+    .tv-body{
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .tv-scrollInner{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .tv-scrollInner.is-grid{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+    }
+
+    /* ===== EMPTY / ALL CLEAR ===== */
+    .tv-empty{
+      height: 100%;
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px dashed rgba(255,255,255,0.14);
+      font-size: clamp(14px, 1.05vw, 18px);
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .tv-empty.is-clear{
+      background: rgba(22, 101, 52, 0.16);
+      border-color: rgba(74, 222, 128, 0.42);
+      color: #bbf7d0;
+    }
+
+    /* ===== STATUS MONITOR CARDS ===== */
+    .tv-smCard{
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .tv-smCard.is-down{
+      background: var(--redBg);
+      border-color: rgba(255, 92, 92, 0.8);
+    }
+
+    .tv-smCard.is-reduced{
+      background: var(--orangeBg);
+      border-color: rgba(245, 158, 11, 0.82);
+    }
+
+    .tv-smTop{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tv-smAsset{
+      font-size: clamp(15px, 1.15vw, 21px);
+      font-weight: 900;
+      line-height: 1.2;
+    }
+
+    .tv-smIssue{
+      font-size: clamp(13px, 0.95vw, 16px);
+      color: rgba(255,255,255,0.88);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ===== PAST DUE / DUE TODAY PM CARDS ===== */
+    .tv-pmCard{
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+    }
+
+    .tv-pmCard.is-overdue{
+      animation: tvFlashRed 1.2s ease-in-out infinite;
+    }
+
+    .tv-pmCard.is-due-today{
+      background: var(--orangeBg);
+      border-color: rgba(245, 158, 11, 0.82);
+    }
+
+    .tv-pmTop{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tv-taskNum{
+      font-size: clamp(14px, 1vw, 18px);
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .tv-asset{
+      font-size: clamp(13px, 0.95vw, 16px);
+      font-weight: 800;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tv-pmMeta{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: clamp(12px, 0.85vw, 14px);
+      font-weight: 700;
+      color: rgba(255,255,255,0.9);
+    }
+
+    .tv-tech{
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tv-due{
+      white-space: nowrap;
+      opacity: 0.9;
+    }
+
+    /* ===== TIER 1 NOTES ===== */
+    .tv-noteRow{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      font-size: clamp(14px, 1.05vw, 18px);
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .tv-noteRow.is-done{
+      opacity: 0.65;
+    }
+
+    /* ===== CURRENT TASKS ===== */
+    .tv-ctCard{
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+    }
+
+    .tv-ctCard.is-down{
+      background: var(--redBg);
+      border-color: rgba(255, 92, 92, 0.8);
+    }
+
+    .tv-ctCard.is-reduced{
+      background: var(--orangeBg);
+      border-color: rgba(245, 158, 11, 0.82);
+    }
+
+    /* ===== BACKLOG ROWS ===== */
+    .tv-blRow{
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+    }
+
+    .tv-blDesc{
+      font-size: clamp(13px, 0.95vw, 16px);
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ===== PILLS ===== */
+    .tv-pill{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: clamp(10.5px, 0.78vw, 12.5px);
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.32);
+    }
+
+    .tv-pill.is-down,
+    .tv-pill.is-overdue,
+    .tv-pill.is-attn{
+      background: rgba(185, 28, 28, 0.48);
+      border-color: rgba(255, 110, 110, 0.82);
+      color: #ffe4e4;
+    }
+
+    .tv-pill.is-reduced,
+    .tv-pill.is-due-today{
+      background: rgba(180, 83, 9, 0.48);
+      border-color: rgba(251, 191, 36, 0.78);
+      color: #fef3c7;
+    }
+
+    .tv-pill.is-sched,
+    .tv-pill.is-done{
+      background: rgba(22, 101, 52, 0.48);
+      border-color: rgba(74, 222, 128, 0.78);
+      color: #dcfce7;
+    }
+
+    .tv-pill.is-progress{
+      background: rgba(194, 65, 12, 0.48);
+      border-color: rgba(251, 146, 60, 0.78);
+      color: #ffedd5;
+    }
+
+    .tv-pill.is-order{
+      background: rgba(161, 98, 7, 0.48);
+      border-color: rgba(250, 204, 21, 0.78);
+      color: #fef9c3;
+    }
+
+    .tv-pill.is-contractor{
+      background: rgba(107, 33, 168, 0.5);
+      border-color: rgba(192, 132, 252, 0.78);
+      color: #f3e8ff;
+    }
+  </style>
+
+  <script src="js/config.js?v=20261216_01" defer></script>
+  <script src="js/storage.js?v=20261216_01" defer></script>
+  <script src="js/persistence.js?v=20261216_01" defer></script>
+  <script src="js/api.js?v=20261221_01" defer></script>
+  <script src="js/tier1Tv.js?v=20261221_01" defer></script>
+</head>
+<body>
+  <div class="tv-root">
+    <!-- Top Header Bar (zero links back to parent app) -->
+    <header class="tv-head">
+      <div class="tv-brand">
+        <div class="tv-title">Tier 1 Dashboard</div>
+        <div class="tv-sub">Plant 200</div>
+      </div>
+      <div class="tv-headRight">
+        <div id="tvLivePill" class="tv-livePill">
+          <span class="tv-liveDot"></span>
+          <span id="tvLiveText">Updating…</span>
+        </div>
+        <div class="tv-clock">
+          <div id="tvClockTime" class="tv-time">--:--</div>
+          <div id="tvClockDate" class="tv-date">---</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 2-column TV grid -->
+    <main class="tv-grid">
+      <!-- LEFT COLUMN: Status Monitor + Past Due PMs/PdMs -->
+      <div class="tv-col">
+        <section class="tv-panel grow-sm" aria-label="Status Monitor 200">
+          <div class="tv-panelHead">
+            <div class="tv-panelTitle">Status Monitor (200)</div>
+            <div class="tv-panelMeta">
+              <span id="tvStatusCount" class="tv-count">0</span>
+            </div>
+          </div>
+          <div class="tv-body" data-autoscroll="1">
+            <div id="tvStatusInner" class="tv-scrollInner">
+              <div class="tv-empty">Loading status…</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tv-panel grow-lg" aria-label="Past Due and Due Today PMs and PdMs">
+          <div class="tv-panelHead">
+            <div class="tv-panelTitle">Past Due &amp; Due Today PMs / PdMs</div>
+            <div class="tv-panelMeta">
+              <span id="tvPmCount" class="tv-count">0</span>
+            </div>
+          </div>
+          <div class="tv-body" data-autoscroll="1">
+            <div id="tvPmInner" class="tv-scrollInner is-grid">
+              <div class="tv-empty">Loading PMs…</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: Tier 1 Notes + Current Tasks + Backlog -->
+      <div class="tv-col">
+        <section class="tv-panel grow-sm" aria-label="Tier 1 Notes">
+          <div class="tv-panelHead">
+            <div class="tv-panelTitle">Tier 1 Notes</div>
+            <div class="tv-panelMeta">
+              <span id="tvNotesCount" class="tv-count">0</span>
+            </div>
+          </div>
+          <div class="tv-body" data-autoscroll="1">
+            <div id="tvNotesInner" class="tv-scrollInner">
+              <div class="tv-empty">No Tier 1 notes.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tv-panel grow-sm" aria-label="Current Tasks">
+          <div class="tv-panelHead">
+            <div class="tv-panelTitle">Current Tasks</div>
+            <div class="tv-panelMeta">
+              <span id="tvCurrentCount" class="tv-count">0</span>
+            </div>
+          </div>
+          <div class="tv-body" data-autoscroll="1">
+            <div id="tvCurrentInner" class="tv-scrollInner is-grid">
+              <div class="tv-empty">Loading current tasks…</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tv-panel grow-md" aria-label="Backlog Attention Required and Scheduled">
+          <div class="tv-panelHead">
+            <div class="tv-panelTitle">Backlog — Attention Req. / Scheduled</div>
+            <div class="tv-panelMeta">
+              <span id="tvBacklogCount" class="tv-count">0</span>
+            </div>
+          </div>
+          <div class="tv-body" data-autoscroll="1">
+            <div id="tvBacklogInner" class="tv-scrollInner">
+              <div class="tv-empty">Loading backlog…</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
