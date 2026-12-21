@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  console.log("[PastDue] build 2026-12-21_02 loaded");
+  console.log("[PastDue] build 2026-12-21_03 loaded");
 
   window.PortalWidgets = window.PortalWidgets || {};
 
@@ -119,6 +119,8 @@
     const statusText = String(item?.Status || "").trim();
     const priority = String(item?.Priority || "").trim();
     const team = String(item?.Team || "").trim();
+    const assignedTech = String(item?.["Assigned Tech"] || "").trim();
+    const techLabel = assignedTech || "Unassigned";
     const dueStr = formatDueDate(item?.["Compliance Finish"]);
     const info = metaForState(dueState);
 
@@ -128,12 +130,13 @@
                 class="pd-tile ${esc(info.cls)}"
                 data-task="${esc(taskNum)}"
                 aria-expanded="false"
-                title="Task ${esc(taskNum)} — ${esc(assetDesc)} (Due ${esc(dueStr)})">
+                title="Task ${esc(taskNum)} — ${esc(assetDesc)} (${esc(techLabel)}, Due ${esc(dueStr)})">
           <div class="pd-tileTop">
             <span class="pd-taskNum">#${esc(taskNum)}</span>
             <span class="pd-stateTag ${esc(info.tagCls)}">${esc(info.label)}</span>
           </div>
           <div class="pd-assetDesc">${esc(assetDesc)}</div>
+          <div class="pd-tech ${assignedTech ? "" : "is-unassigned"}" title="${esc(techLabel)}">Tech: ${esc(techLabel)}</div>
           <div class="pd-tileFoot">
             <span class="pd-dueText">Due: ${esc(dueStr)}</span>
             ${taskType ? `<span class="pd-typePill">${esc(taskType)}</span>` : ""}
@@ -144,6 +147,7 @@
 
     const metaParts = [
       woNum ? `WO ${woNum}` : "",
+      assignedTech ? `Tech: ${assignedTech}` : "",
       assetId ? `Asset ${assetId}` : "",
       subloc,
       bldg ? `Bldg ${bldg}` : "",
@@ -176,6 +180,10 @@
             <div class="pd-descText">${esc(desc)}</div>
           </div>
           <div class="pd-detailGrid">
+            <div class="pd-detailCell">
+              <div class="pd-detailLabel">Assigned Tech</div>
+              <div class="pd-detailVal">${esc(techLabel)}</div>
+            </div>
             <div class="pd-detailCell">
               <div class="pd-detailLabel">Compliance Finish</div>
               <div class="pd-detailVal">${esc(dueStr)}</div>
