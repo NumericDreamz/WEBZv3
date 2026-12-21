@@ -11,7 +11,7 @@
 (function () {
   "use strict";
 
-  console.log("[Portal] authPrompt.js v3.2 loaded");
+  console.log("[Portal] authPrompt.js v3.3 loaded");
 
   const DISMISS_KEY = "ats_v3_auth_prompt_dismissed_ts";
   const DISMISS_TTL_MS = 15 * 60 * 1000;
@@ -107,6 +107,7 @@
           response_type:"code",
           scope:"openid profile email",
           audience:"urn:efp:api",
+          organization:"org_qOaSeqgX0AmUJcN9",
           code_challenge:challenge,
           code_challenge_method:"S256",
           state:state,
@@ -312,7 +313,7 @@
       if (!efp || typeof efp.getTokenStatus !== "function") return;
       try {
         const res = await efp.getTokenStatus();
-        if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired) {
+        if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired && !res.tokenStatus.missingTenant) {
           stopModalWatcher();
           const statusEl = modalEl.querySelector("#efpAuthStatus");
           if (statusEl) statusEl.textContent = "Refreshed token detected! Syncing eFactoryPro…";
@@ -438,9 +439,11 @@
         if (statusEl) statusEl.textContent = "Checking Apps Script token status…";
         try {
           const res = await efp.getTokenStatus();
-          if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired) {
+          if (res?.ok && res?.tokenStatus?.hasToken && !res.tokenStatus.isExpired && !res.tokenStatus.missingTenant) {
             if (statusEl) statusEl.textContent = "Token active! Syncing eFactoryPro…";
             await syncAndFinish(res);
+          } else if (res?.tokenStatus?.missingTenant) {
+            if (statusEl) statusEl.textContent = "Token is missing tenant/organization claim — replace & run the updated ★ Refresh WEBZ Token bookmarklet.";
           } else {
             if (statusEl) statusEl.textContent = "Token is still missing or expired in Apps Script.";
           }
@@ -504,10 +507,12 @@
     checkingStatus = true;
     try {
       const res = await efp.getTokenStatus();
-      if (res?.ok && res?.tokenStatus && (!res.tokenStatus.hasToken || res.tokenStatus.isExpired)) {
+      if (res?.ok && res?.tokenStatus && (!res.tokenStatus.hasToken || res.tokenStatus.isExpired || res.tokenStatus.missingTenant)) {
         const reason = !res.tokenStatus.hasToken
           ? "No eFactoryPro Bearer token is currently saved. Click Open eFactoryPro and refresh via your bookmarklet."
-          : "Your 24-hour eFactoryPro Bearer token has expired. Refresh it via eFactoryPro to resume live syncing.";
+          : res.tokenStatus.missingTenant
+            ? "Your saved eFactoryPro token is missing the tenant/organization claim, so Backlog, Current Tasks, and Work Order details return 0 rows. Drag the updated ★ Refresh WEBZ Token bookmarklet (replacing any older bookmark) and run it on work.efactorypro.com."
+            : "Your 24-hour eFactoryPro Bearer token has expired. Refresh it via eFactoryPro to resume live syncing.";
         open({ reason });
       }
     } catch (_) {
