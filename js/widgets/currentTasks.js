@@ -305,7 +305,7 @@
       try {
         const res = await loadCurrentTasks(forceSync);
         if (!res || res.ok !== true) {
-          throw new Error(String(res?.error || "Current Tasks fetch failed"));
+          throw new Error(String(res?.error || "New Tasks fetch failed"));
         }
         if (res.syncWarning) console.warn("[CurrentTasks]", res.syncWarning);
 
@@ -317,7 +317,7 @@
         render(root, state);
       } catch (err) {
         console.warn("[CurrentTasks] refresh failed:", err);
-        state.error = "Current Tasks unavailable.";
+        state.error = "New Tasks unavailable.";
         render(root, state);
       } finally {
         setBusy(false);
