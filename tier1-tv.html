@@ -266,6 +266,10 @@
       gap: 8px;
     }
 
+    .tv-scrollInner.is-grid .tv-empty{
+      grid-column: 1 / -1;
+    }
+
     /* ===== EMPTY / ALL CLEAR ===== */
     .tv-empty{
       min-height: 44px;
@@ -340,14 +344,16 @@
       color: rgba(220, 252, 231, 0.88);
     }
 
-    /* ===== STATUS MONITOR CARDS ===== */
+    /* ===== STATUS MONITOR CARDS (Tiles) ===== */
     .tv-smCard{
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 10px 14px;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 11px 13px;
       border-radius: 12px;
       border: 1px solid var(--border);
+      min-width: 0;
     }
 
     .tv-smCard.is-down{
@@ -368,17 +374,20 @@
     }
 
     .tv-smAsset{
-      font-size: clamp(15px, 1.15vw, 21px);
+      font-size: clamp(14px, 1.05vw, 18px);
       font-weight: 900;
       line-height: 1.2;
+      min-width: 0;
     }
 
     .tv-smIssue{
-      font-size: clamp(13px, 0.95vw, 16px);
+      font-size: clamp(12.5px, 0.88vw, 15px);
       color: rgba(255,255,255,0.88);
-      white-space: nowrap;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     /* ===== PAST DUE / DUE TODAY PM CARDS ===== */
@@ -611,7 +620,7 @@
             </div>
           </div>
           <div class="tv-body">
-            <div id="tvStatusInner" class="tv-scrollInner">
+            <div id="tvStatusInner" class="tv-scrollInner is-grid">
               <div class="tv-empty">Loading status…</div>
             </div>
           </div>
