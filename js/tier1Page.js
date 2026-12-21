@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  console.log("[Tier1Page] build 2026-12-21_01 loaded");
+  console.log("[Tier1Page] build 2026-12-21_02 loaded");
 
   const STATUS_KEY = "backlog_status_map_v1";
   const BRIEFING_KEY = "portal_tier1_briefing_v1";
@@ -197,7 +197,8 @@
 
     const list = (Array.isArray(items) ? items : []).filter((it) => {
       const subloc = String(it?.subLocation || it?.["Sub-Location"] || it?.sublocation || "").trim();
-      return subloc.includes("200");
+      const opLow = String(it?.operationalStatus || it?.["Operational Status"] || "").trim().toLowerCase();
+      return subloc.includes("200") && (opLow === "down" || opLow === "reduced");
     });
 
     const rank = (it) => {
@@ -212,7 +213,7 @@
     if (sumEl) sumEl.textContent = String(list.length);
 
     if (!list.length) {
-      grid.innerHTML = `<div class="t1-empty">No Plant 200 items on the Status Monitor.</div>`;
+      grid.innerHTML = `<div class="t1-empty">No Plant 200 Down or Reduced items on the Status Monitor.</div>`;
       return;
     }
 
