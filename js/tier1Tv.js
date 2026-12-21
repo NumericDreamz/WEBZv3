@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  console.log("[Tier1TV] build 2026-12-21_04 loaded");
+  console.log("[Tier1TV] build 2026-12-21_06 loaded");
 
   const STATUS_KEY = "backlog_status_map_v1";
   const BRIEFING_KEY = "portal_tier1_briefing_v1";
@@ -158,7 +158,7 @@
     setCount("tvNotesCount", items.length, items.length > 0 ? "" : "ok");
 
     if (!items.length) {
-      inner.innerHTML = `<div class="tv-empty is-clear">No Tier 1 briefing notes.</div>`;
+      inner.innerHTML = `<div class="tv-empty is-clear">No communication items.</div>`;
       return;
     }
 
