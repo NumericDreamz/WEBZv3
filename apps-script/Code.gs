@@ -154,18 +154,39 @@ var TokenService = (function () {
     return s.replace(/^Bearer\s+/i, "").trim();
   }
 
-  function decodeJwtExpMs(jwt) {
+  function decodeJwtPayload(jwt) {
     try {
       var parts = String(jwt || "").split(".");
-      if (parts.length !== 3) return 0;
+      if (parts.length !== 3) return null;
       var b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
       while (b64.length % 4) b64 += "=";
       var jsonStr = Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString();
-      var payload = JSON.parse(jsonStr);
-      return payload && payload.exp ? Number(payload.exp) * 1000 : 0;
+      return JSON.parse(jsonStr);
     } catch (_) {
-      return 0;
+      return null;
     }
+  }
+
+  function decodeJwtExpMs(jwt) {
+    var payload = decodeJwtPayload(jwt);
+    return payload && payload.exp ? Number(payload.exp) * 1000 : 0;
+  }
+
+  function getSafeClaims(jwt) {
+    var p = decodeJwtPayload(jwt);
+    if (!p || typeof p !== "object") return null;
+    var perms = Array.isArray(p.permissions) ? p.permissions : [];
+    return {
+      aud: p.aud || null,
+      azp: p.azp || null,
+      orgId: p.org_id || null,
+      tenant: p["https://efactorypro.com/tenant"] || null,
+      siteId: p["https://efactorypro.com/siteid"] || null,
+      roles: p["https://efactorypro.com/roles"] || null,
+      permCount: perms.length,
+      hasReadTask: perms.indexOf("read:task") !== -1,
+      hasReadWorkorder: perms.indexOf("read:workorder") !== -1
+    };
   }
 
   function setBearerToken(rawToken) {
@@ -205,6 +226,8 @@ var TokenService = (function () {
     }
 
     var isExpired = !hasToken || (remainingMs !== null && remainingMs <= 0);
+    var claims = hasToken ? getSafeClaims(token) : null;
+    var missingTenant = Boolean(hasToken && claims && !claims.tenant && !claims.orgId);
 
     return {
       hasToken: hasToken,
@@ -212,7 +235,9 @@ var TokenService = (function () {
       expiresAtIso: jwtExpMs > 0 ? new Date(jwtExpMs).toISOString() : null,
       ageHours: ageMs !== null ? Number((ageMs / 3600000).toFixed(2)) : null,
       expiresInHours: remainingMs !== null ? Number((remainingMs / 3600000).toFixed(2)) : null,
-      isExpired: isExpired
+      isExpired: isExpired,
+      missingTenant: missingTenant,
+      claims: claims
     };
   }
 
