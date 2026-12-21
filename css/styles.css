@@ -1228,11 +1228,53 @@ body{
    (This got nuked when styles.css was replaced for light mode.)
    ========================================================= */
 
+.backlogWidget .blw-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.backlogWidget .blw-headTitle{
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+.backlogWidget .blw-headActions{
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .backlogWidget .blw-grid{
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
   gap: 14px;
+  align-items: start;
+}
+
+.backlogWidget.is-items-collapsed .blw-grid{
+  grid-template-columns: 1fr;
+}
+
+.backlogWidget.is-items-collapsed .blw-listPane{
+  display: none;
+}
+
+.backlogWidget.is-items-collapsed .blw-viz{
+  flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.backlogWidget.is-items-collapsed .blw-legend{
+  flex: 1 1 220px;
+  max-width: 340px;
 }
 
 .backlogWidget .blw-viz{
