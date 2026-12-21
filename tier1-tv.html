@@ -218,12 +218,14 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 34px;
-      height: 28px;
-      padding: 0 10px;
+      min-width: 46px;
+      height: 38px;
+      padding: 0 13px;
       border-radius: 999px;
-      font-size: 16px;
+      font-size: clamp(20px, 1.5vw, 26px);
       font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
       background: var(--panel2);
       border: 1px solid var(--border);
     }
@@ -547,22 +549,22 @@
           </div>
         </section>
 
-        <section class="tv-panel grow-lg" aria-label="Past Due and Due Today PMs and PdMs">
+        <section class="tv-panel grow-lg" aria-label="Backlog Attention Required and Scheduled">
           <div class="tv-panelHead">
-            <div class="tv-panelTitle">Past Due &amp; Due Today PMs / PdMs</div>
+            <div class="tv-panelTitle">Backlog — Attention Req. / Scheduled</div>
             <div class="tv-panelMeta">
-              <span id="tvPmCount" class="tv-count">0</span>
+              <span id="tvBacklogCount" class="tv-count">0</span>
             </div>
           </div>
           <div class="tv-body" data-autoscroll="1">
-            <div id="tvPmInner" class="tv-scrollInner is-grid">
-              <div class="tv-empty">Loading PMs…</div>
+            <div id="tvBacklogInner" class="tv-scrollInner">
+              <div class="tv-empty">Loading backlog…</div>
             </div>
           </div>
         </section>
       </div>
 
-      <!-- RIGHT COLUMN: Tier 1 Notes + Current Tasks + Backlog -->
+      <!-- RIGHT COLUMN: Tier 1 Notes + Current Tasks + Past Due PMs/PdMs -->
       <div class="tv-col">
         <section class="tv-panel grow-sm" aria-label="Tier 1 Notes">
           <div class="tv-panelHead">
@@ -592,16 +594,16 @@
           </div>
         </section>
 
-        <section class="tv-panel grow-md" aria-label="Backlog Attention Required and Scheduled">
+        <section class="tv-panel grow-md" aria-label="Past Due and Due Today PMs and PdMs">
           <div class="tv-panelHead">
-            <div class="tv-panelTitle">Backlog — Attention Req. / Scheduled</div>
+            <div class="tv-panelTitle">Past Due &amp; Due Today PMs / PdMs</div>
             <div class="tv-panelMeta">
-              <span id="tvBacklogCount" class="tv-count">0</span>
+              <span id="tvPmCount" class="tv-count">0</span>
             </div>
           </div>
           <div class="tv-body" data-autoscroll="1">
-            <div id="tvBacklogInner" class="tv-scrollInner">
-              <div class="tv-empty">Loading backlog…</div>
+            <div id="tvPmInner" class="tv-scrollInner is-grid">
+              <div class="tv-empty">Loading PMs…</div>
             </div>
           </div>
         </section>
