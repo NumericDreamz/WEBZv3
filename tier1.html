@@ -428,7 +428,7 @@
   <script src="js/api.js?v=20261221_01" defer></script>
   <script src="js/authPrompt.js?v=20261221_01" defer></script>
   <script src="js/widgets/tier1Briefing.js?v=20260212_02" defer></script>
-  <script src="js/tier1Page.js?v=20261221_04" defer></script>
+  <script src="js/tier1Page.js?v=20261221_05" defer></script>
 </head>
 <body>
   <div id="atsEnvMarker" class="ats-env-marker" aria-label="Dataset"></div>
@@ -454,7 +454,7 @@
         <span class="t1-statVal" id="t1SumPastDue">—</span>
       </a>
       <a class="t1-stat" href="#t1CurrentTasksSection">
-        <span class="t1-statLabel">Current Tasks</span>
+        <span class="t1-statLabel">New Tasks</span>
         <span class="t1-statVal" id="t1SumCurrent">—</span>
       </a>
       <a class="t1-stat is-alert" href="#t1StatusSection">
@@ -487,17 +487,17 @@
         </div>
       </section>
 
-      <!-- 3. Current Tasks -->
-      <section id="t1CurrentTasksSection" class="widget" aria-label="Current Tasks">
+      <!-- 3. New Tasks -->
+      <section id="t1CurrentTasksSection" class="widget" aria-label="New Tasks">
         <div class="t1-sectionHead">
           <div class="t1-sectionLeft">
-            <div class="t1-sectionTitle">Current Tasks</div>
+            <div class="t1-sectionTitle">New Tasks</div>
             <span id="t1CurrentCount" class="t1-badge">0</span>
             <span class="t1-hint">Active today since 6:00 AM</span>
           </div>
         </div>
         <div id="t1CurrentGrid" class="ct-grid">
-          <div class="t1-empty">Loading current tasks…</div>
+          <div class="t1-empty">Loading new tasks…</div>
         </div>
       </section>
 
