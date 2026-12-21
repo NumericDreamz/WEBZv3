@@ -10,7 +10,7 @@
 
   
   <link rel="icon" href="favicon.ico" />
-  <link rel="stylesheet" href="css/styles.css?v=20261221_03" />
+  <link rel="stylesheet" href="css/styles.css?v=20261221_04" />
 
   
   <link rel="stylesheet" href="css/nav.css?v=20260219_01" />
@@ -35,7 +35,7 @@
   <script src="js/widgets/pastDue.js?v=20261221_03" defer></script>
 
   <!-- Backlog widget loader -->
-  <script src="js/widgets/backlog.js?v=20261218_01" defer></script>
+  <script src="js/widgets/backlog.js?v=20261221_04" defer></script>
 
   <script src="js/widgets/statusMini.js?v=20261217_04" defer></script>
 
@@ -134,6 +134,13 @@
 
       <!-- ================== BACKLOG WIDGET START ================== -->
       <section id="backlogWidget" class="widget backlogWidget">
+        <div class="blw-head">
+          <div class="blw-headTitle">Backlog Items</div>
+          <div class="blw-headActions">
+            <button id="backlogCollapseBtn" class="btn subtle" type="button" aria-expanded="true" aria-controls="backlogListPane">Hide Items</button>
+            <button id="backlogRefreshBtn" class="btn subtle" type="button">Refresh</button>
+          </div>
+        </div>
         <div class="blw-grid">
           <div class="blw-viz" aria-label="Backlog status summary">
             <div class="blw-donut" id="blwDonut" aria-hidden="true">
@@ -147,11 +154,7 @@
             </div>
           </div>
 
-          <div class="blw-listPane">
-            <div class="blw-head">
-              <div class="blw-headTitle">Backlog Items</div>
-              <button id="backlogRefreshBtn" class="btn subtle" type="button">Refresh</button>
-            </div>
+          <div id="backlogListPane" class="blw-listPane">
             <div id="backlogList" class="backlogList">Loading backlog…</div>
           </div>
         </div>
