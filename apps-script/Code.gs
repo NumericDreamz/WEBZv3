@@ -2414,7 +2414,7 @@ var PastDueSync = (function () {
   var MODULE_NAME = "pastDue";
   var HEADERS = [
     "Task Number", "WO", "Description", "Task Type", "Compliance Finish",
-    "Due State", "Asset ID", "Asset Description", "Sublocation",
+    "Due State", "Assigned Tech", "Asset ID", "Asset Description", "Sublocation",
     "Building Location", "Status", "Priority", "Team"
   ];
 
@@ -2470,7 +2470,29 @@ var PastDueSync = (function () {
     return "";
   }
 
-  function mapPastDueItem(raw, dueYmd, dueState) {
+  function extractAssignedTech(gp, peopleMap) {
+    var list = (gp && Array.isArray(gp.skillsets)) ? gp.skillsets : [];
+    var names = [];
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i] || {};
+      var full = [s.firstname || "", s.lastname || ""]
+        .map(function (p) { return String(p).trim(); })
+        .filter(Boolean)
+        .join(" ");
+      if (!full && s.technicianid && peopleMap) {
+        full = String(peopleMap[String(s.technicianid).trim().toLowerCase()] || "").trim();
+      }
+      if (!full) continue;
+      var key = full.toLowerCase();
+      if (seen[key]) continue;
+      seen[key] = true;
+      names.push(full);
+    }
+    return names.join(", ");
+  }
+
+  function mapPastDueItem(raw, dueYmd, dueState, peopleMap) {
     var r = raw || {};
     var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
     var gp = o.gridproperties || {};
@@ -2481,6 +2503,7 @@ var PastDueSync = (function () {
     var woNum = HttpClient.pick(wo, ["displayidnumber"]) || HttpClient.pick(o, ["workorderid"]);
     var taskType = String(HttpClient.pick(o, ["type"]) || HttpClient.pick(wo, ["type"]) || "").trim().toUpperCase();
     var statusText = [o.status || "", o.statusreason || ""].filter(function (s) { return String(s).trim() !== ""; }).join(" — ");
+    var assignedTech = extractAssignedTech(gp, peopleMap);
 
     return [
       taskNum,
@@ -2489,6 +2512,7 @@ var PastDueSync = (function () {
       taskType,
       dueYmd,
       dueState,
+      assignedTech,
       HttpClient.pick(ae, ["secondaryid", "displayid"]),
       HttpClient.pick(ae, ["description"]) || HttpClient.pick(ae, ["sublocationname"]),
       HttpClient.pick(ae, ["sublocationname"]),
@@ -2545,8 +2569,9 @@ var PastDueSync = (function () {
           return na - nb;
         });
 
+        var peopleMap = candidates.length ? EfpTaskHelpers.getPeopleNameMap() : {};
         var rows = candidates.map(function (c) {
-          return mapPastDueItem(c.raw, c.dueYmd, c.dueState);
+          return mapPastDueItem(c.raw, c.dueYmd, c.dueState, peopleMap);
         });
 
         var writeRes = SheetStore.replaceTableRowsIfChanged(
