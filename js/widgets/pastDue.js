@@ -1,11 +1,39 @@
 (function () {
   "use strict";
 
-  console.log("[PastDue] build 2026-12-21_01 loaded");
+  console.log("[PastDue] build 2026-12-21_02 loaded");
 
   window.PortalWidgets = window.PortalWidgets || {};
 
   const POLL_MS = 60 * 1000;
+  const TOGGLE_KEY = "past_due_filter_toggles_v1";
+
+  function loadToggles() {
+    const defaults = { past_due: true, due_today: true, due_tomorrow: true };
+    try {
+      const raw = localStorage.getItem(TOGGLE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return defaults;
+      return {
+        past_due: parsed.past_due !== false,
+        due_today: parsed.due_today !== false,
+        due_tomorrow: parsed.due_tomorrow !== false
+      };
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  function saveToggles(toggles) {
+    try {
+      localStorage.setItem(TOGGLE_KEY, JSON.stringify({
+        past_due: !!toggles.past_due,
+        due_today: !!toggles.due_today,
+        due_tomorrow: !!toggles.due_tomorrow
+      }));
+    } catch (_) {}
+  }
 
   function esc(s) {
     return String(s ?? "")
@@ -170,32 +198,38 @@
     `;
   }
 
+  function updateToggleBtn(btn, count, label, isShown) {
+    if (!btn) return;
+    btn.textContent = `${count} ${label}`;
+    btn.setAttribute("aria-pressed", isShown ? "true" : "false");
+    btn.classList.toggle("is-collapsed", !isShown);
+    btn.classList.toggle("is-empty", count === 0);
+  }
+
   function render(root, state) {
     const grid = root.querySelector("#pdGrid");
     const countEl = root.querySelector("#pdCount");
-    const overdueBadge = root.querySelector("#pdOverdueBadge");
+    const btnOverdue = root.querySelector("#pdToggleOverdue");
+    const btnDueToday = root.querySelector("#pdToggleDueToday");
+    const btnDueTomorrow = root.querySelector("#pdToggleDueTomorrow");
     if (!grid) return;
 
     const todayYmd = getTodayYmdChicago();
     const tomorrowYmd = addDaysToYmd(todayYmd, 1);
     const items = Array.isArray(state.items) ? state.items : [];
+    const toggles = state.toggles || { past_due: true, due_today: true, due_tomorrow: true };
 
-    let overdueCount = 0;
+    const counts = { past_due: 0, due_today: 0, due_tomorrow: 0 };
     const classified = items.map(it => {
       const dueState = resolveDueState(it, todayYmd, tomorrowYmd);
-      if (dueState === "past_due") overdueCount += 1;
+      counts[dueState] = (counts[dueState] || 0) + 1;
       return { item: it, dueState };
     });
 
     if (countEl) countEl.textContent = String(items.length);
-    if (overdueBadge) {
-      if (overdueCount > 0) {
-        overdueBadge.textContent = `${overdueCount} Overdue`;
-        overdueBadge.style.display = "inline-flex";
-      } else {
-        overdueBadge.style.display = "none";
-      }
-    }
+    updateToggleBtn(btnOverdue, counts.past_due, "Overdue", toggles.past_due);
+    updateToggleBtn(btnDueToday, counts.due_today, "Due Today", toggles.due_today);
+    updateToggleBtn(btnDueTomorrow, counts.due_tomorrow, "Due Tomorrow", toggles.due_tomorrow);
 
     if (state.error && !items.length) {
       grid.innerHTML = `<div class="pd-empty">${esc(state.error)}</div>`;
@@ -207,7 +241,17 @@
       return;
     }
 
-    grid.innerHTML = classified.map(({ item, dueState }) => {
+    const visible = classified.filter(({ dueState }) => toggles[dueState] !== false);
+    if (!visible.length) {
+      grid.innerHTML = `<div class="pd-empty">All task categories are collapsed. Click a toggle above to show them.</div>`;
+      return;
+    }
+
+    if (state.expandedTask && !visible.some(({ item }) => String(item?.["Task Number"] || "").trim() === state.expandedTask)) {
+      state.expandedTask = "";
+    }
+
+    grid.innerHTML = visible.map(({ item, dueState }) => {
       const taskNum = String(item?.["Task Number"] || "").trim();
       const expanded = Boolean(state.expandedTask && taskNum && state.expandedTask === taskNum);
       return buildTileHtml(item, dueState, expanded);
@@ -233,11 +277,13 @@
     const state = {
       items: [],
       expandedTask: "",
-      error: ""
+      error: "",
+      toggles: loadToggles()
     };
 
     const refreshBtn = root.querySelector("#pdRefreshBtn");
     const grid = root.querySelector("#pdGrid");
+    const toggleWrap = root.querySelector(".pd-toggles");
 
     function setBusy(busy) {
       if (!refreshBtn) return;
@@ -290,6 +336,18 @@
         if (!collapseHead || e.target.closest("button")) return;
         e.preventDefault();
         state.expandedTask = "";
+        render(root, state);
+      });
+    }
+
+    if (toggleWrap) {
+      toggleWrap.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-pd-toggle]");
+        if (!btn) return;
+        const cat = String(btn.getAttribute("data-pd-toggle") || "").trim();
+        if (!cat || !(cat in state.toggles)) return;
+        state.toggles[cat] = !state.toggles[cat];
+        saveToggles(state.toggles);
         render(root, state);
       });
     }
