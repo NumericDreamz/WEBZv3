@@ -1,10 +1,11 @@
 (function () {
   "use strict";
 
-  console.log("[Tier1Page] build 2026-12-21_02 loaded");
+  console.log("[Tier1Page] build 2026-12-21_03 loaded");
 
   const STATUS_KEY = "backlog_status_map_v1";
   const BRIEFING_KEY = "portal_tier1_briefing_v1";
+  const LTI_BASE_YMD = "2025-08-27"; // 481 days as of 2026-12-21
   const POLL_MS = 60 * 1000;
 
   function $(id) {
@@ -80,6 +81,21 @@
     if (s === "contractor") return "contractor";
     if (s === "complete" || s === "completed") return "complete";
     return s;
+  }
+
+  function computeDaysSinceYmd(baseYmd) {
+    const todayYmd = getTodayYmdChicago();
+    const m1 = String(baseYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const m2 = String(todayYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m1 || !m2) return 0;
+    const t1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]), 12, 0, 0);
+    const t2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]), 12, 0, 0);
+    return Math.max(0, Math.floor((t2 - t1) / 86400000));
+  }
+
+  function updateLtiCount() {
+    const el = $("t1LtiDays");
+    if (el) el.textContent = String(computeDaysSinceYmd(LTI_BASE_YMD));
   }
 
   function updateBriefingCount() {
@@ -323,6 +339,7 @@
       return;
     }
 
+    updateLtiCount();
     updateBriefingCount();
 
     const jobs = [
@@ -382,7 +399,8 @@
 
       // Live interactive Tier 1 Briefing widget (synced with Home)
       window.PortalWidgets?.Tier1Briefing?.init("t1-briefing-slot");
-      updateBriefingCount();
+      updateLtiCount();
+    updateBriefingCount();
 
       // Keep summary badge in sync when user adds/completes briefing items
       const briefingSlot = $("t1-briefing-slot");
