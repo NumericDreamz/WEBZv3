@@ -10,7 +10,7 @@
 
   
   <link rel="icon" href="favicon.ico" />
-  <link rel="stylesheet" href="css/styles.css?v=20261221_01" />
+  <link rel="stylesheet" href="css/styles.css?v=20261221_02" />
 
   
   <link rel="stylesheet" href="css/nav.css?v=20260219_01" />
@@ -32,7 +32,7 @@
   <script src="js/widgets/currentTasks.js?v=20261218_02" defer></script>
 
   <!-- Past Due (PM/PdM compliance finish) widget -->
-  <script src="js/widgets/pastDue.js?v=20261221_01" defer></script>
+  <script src="js/widgets/pastDue.js?v=20261221_02" defer></script>
 
   <!-- Backlog widget loader -->
   <script src="js/widgets/backlog.js?v=20261218_01" defer></script>
@@ -118,7 +118,11 @@
           <div class="pd-headLeft">
             <div class="pd-headTitle">Past Due</div>
             <span id="pdCount" class="pd-countBadge" aria-label="Past due and due tomorrow count">0</span>
-            <span id="pdOverdueBadge" class="pd-overdueBadge" style="display:none;" aria-live="polite">0 Overdue</span>
+            <div class="pd-toggles" role="group" aria-label="Toggle task categories">
+              <button type="button" id="pdToggleOverdue" class="pd-toggleBadge is-overdue" data-pd-toggle="past_due" aria-pressed="true" title="Toggle overdue tasks">0 Overdue</button>
+              <button type="button" id="pdToggleDueToday" class="pd-toggleBadge is-due-today" data-pd-toggle="due_today" aria-pressed="true" title="Toggle due today tasks">0 Due Today</button>
+              <button type="button" id="pdToggleDueTomorrow" class="pd-toggleBadge is-due-tomorrow" data-pd-toggle="due_tomorrow" aria-pressed="true" title="Toggle due tomorrow tasks">0 Due Tomorrow</button>
+            </div>
           </div>
           <button id="pdRefreshBtn" class="btn subtle" type="button">Refresh</button>
         </div>
