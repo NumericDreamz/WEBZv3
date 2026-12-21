@@ -1888,3 +1888,376 @@ button.ct-tile:hover{
     gap: 10px;
   }
 }
+
+
+/* ============================================================================
+ * Past Due (PM & PdM Compliance Finish Tracker) Widget
+ * ============================================================================ */
+@keyframes pdOverdueFlash{
+  0%, 100%{
+    background: rgba(88, 14, 14, 0.72);
+    border-color: rgba(255, 72, 72, 0.82);
+    box-shadow: 0 0 0 1px rgba(255, 59, 59, 0.25) inset;
+  }
+  50%{
+    background: rgba(168, 18, 18, 0.88);
+    border-color: #ff4d4d;
+    box-shadow: 0 0 0 2px rgba(255, 77, 77, 0.35) inset, 0 0 18px rgba(255, 24, 24, 0.38);
+  }
+}
+
+@keyframes pdOverdueFlashLight{
+  0%, 100%{
+    background: rgba(255, 224, 224, 0.96);
+    border-color: rgba(215, 55, 55, 0.72);
+  }
+  50%{
+    background: rgba(255, 168, 168, 0.98);
+    border-color: #d92626;
+    box-shadow: 0 0 12px rgba(217, 38, 38, 0.32);
+  }
+}
+
+.pastDueWidget{
+  margin-top: 18px;
+}
+
+.pd-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pd-headLeft{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.pd-headTitle{
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+.pd-countBadge{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.pd-overdueBadge{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(185, 28, 28, 0.38);
+  border: 1px solid rgba(255, 92, 92, 0.78);
+  color: #ffe0e0;
+  animation: pdOverdueFlash 1.2s ease-in-out infinite;
+}
+
+:root[data-theme="light"] .pd-overdueBadge{
+  color: #7f1d1d;
+  animation-name: pdOverdueFlashLight;
+}
+
+.pd-grid{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 10px;
+}
+
+.pd-tile{
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  font: inherit;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+button.pd-tile:hover{
+  transform: translateY(-2px);
+  border-color: var(--btnBorder);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+.pd-tile.is-overdue{
+  animation: pdOverdueFlash 1.1s ease-in-out infinite;
+  color: #fff;
+}
+
+:root[data-theme="light"] .pd-tile.is-overdue{
+  animation-name: pdOverdueFlashLight;
+  color: #450a0a;
+}
+
+.pd-tile.is-due-today{
+  background: rgba(148, 66, 8, 0.48);
+  border-color: rgba(245, 130, 32, 0.78);
+}
+
+:root[data-theme="light"] .pd-tile.is-due-today{
+  background: rgba(255, 236, 212, 0.96);
+  border-color: rgba(226, 114, 18, 0.85);
+}
+
+.pd-tile.is-due-tomorrow{
+  background: rgba(113, 92, 16, 0.36);
+  border-color: rgba(234, 179, 8, 0.65);
+}
+
+:root[data-theme="light"] .pd-tile.is-due-tomorrow{
+  background: rgba(254, 249, 195, 0.95);
+  border-color: rgba(202, 138, 4, 0.75);
+}
+
+.pd-tileTop{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pd-taskNum{
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.pd-stateTag{
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pd-stateTag.is-overdue{
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 180, 180, 0.8);
+  color: #ffe4e4;
+}
+
+.pd-stateTag.is-due-today{
+  background: rgba(245, 130, 32, 0.24);
+  border: 1px solid rgba(255, 165, 80, 0.72);
+  color: #ffe4c4;
+}
+
+.pd-stateTag.is-due-tomorrow{
+  background: rgba(234, 179, 8, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.68);
+  color: #fef08a;
+}
+
+:root[data-theme="light"] .pd-stateTag.is-overdue{
+  background: rgba(153, 27, 27, 0.14);
+  color: #7f1d1d;
+  border-color: rgba(185, 28, 28, 0.65);
+}
+
+:root[data-theme="light"] .pd-stateTag.is-due-today{
+  color: #7c2d12;
+}
+
+:root[data-theme="light"] .pd-stateTag.is-due-tomorrow{
+  color: #713f12;
+}
+
+.pd-assetDesc{
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.pd-tileFoot{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  opacity: 0.92;
+}
+
+.pd-dueText{
+  font-weight: 700;
+}
+
+.pd-typePill{
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="light"] .pd-typePill{
+  background: rgba(0, 0, 0, 0.08);
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+.pd-tile.is-expanded{
+  grid-column: 1 / -1;
+  cursor: default;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.pd-expHead{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.pd-expTitleWrap{
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pd-expTitleLine{
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pd-expAsset{
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.pd-expMeta{
+  margin-top: 4px;
+  font-size: 11.5px;
+  opacity: 0.85;
+  line-height: 1.35;
+}
+
+.pd-expRight{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.pd-duePill{
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  white-space: nowrap;
+}
+
+.pd-closeBtn{
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.22);
+  color: inherit;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pd-expandedBody{
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pd-sectionLabel,
+.pd-detailLabel{
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.78;
+  margin-bottom: 3px;
+}
+
+.pd-descText{
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.pd-detailGrid{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.pd-detailCell{
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="light"] .pd-detailCell{
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+.pd-detailVal{
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pd-empty{
+  grid-column: 1 / -1;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+  font-size: 12.5px;
+  opacity: 0.75;
+}
