@@ -1,13 +1,11 @@
 (function () {
   "use strict";
 
-  console.log("[Tier1TV] build 2026-12-21_01 loaded");
+  console.log("[Tier1TV] build 2026-12-21_02 loaded");
 
   const STATUS_KEY = "backlog_status_map_v1";
   const BRIEFING_KEY = "portal_tier1_briefing_v1";
   const POLL_MS = 60 * 1000;
-  const SCROLL_SPEED_PX_PER_SEC = 24;
-  const SCROLL_PAUSE_MS = 2800;
 
   function $(id) {
     return document.getElementById(id);
@@ -304,47 +302,6 @@
     }).join("");
   }
 
-  // Smooth ping-pong auto-scroll for any panel whose content exceeds available TV height
-  const scrollStates = new Map();
-
-  function setupAutoScroll() {
-    const bodies = Array.from(document.querySelectorAll('.tv-body[data-autoscroll="1"]'));
-    bodies.forEach((el) => {
-      scrollStates.set(el, { dir: 1, pauseUntil: Date.now() + SCROLL_PAUSE_MS });
-    });
-
-    let lastTs = performance.now();
-    function tick(now) {
-      const dtSec = Math.min(0.1, (now - lastTs) / 1000);
-      lastTs = now;
-      const wall = Date.now();
-
-      bodies.forEach((el) => {
-        const maxScroll = el.scrollHeight - el.clientHeight;
-        if (maxScroll <= 4) {
-          if (el.scrollTop !== 0) el.scrollTop = 0;
-          return;
-        }
-        const st = scrollStates.get(el);
-        if (!st || wall < st.pauseUntil) return;
-
-        el.scrollTop += st.dir * SCROLL_SPEED_PX_PER_SEC * dtSec;
-        if (st.dir > 0 && el.scrollTop >= maxScroll - 1) {
-          el.scrollTop = maxScroll;
-          st.dir = -1;
-          st.pauseUntil = wall + SCROLL_PAUSE_MS;
-        } else if (st.dir < 0 && el.scrollTop <= 1) {
-          el.scrollTop = 0;
-          st.dir = 1;
-          st.pauseUntil = wall + SCROLL_PAUSE_MS;
-        }
-      });
-
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  }
-
   async function refreshAll() {
     const livePill = $("tvLivePill");
     const liveText = $("tvLiveText");
@@ -423,7 +380,6 @@
   async function boot() {
     updateClock();
     setInterval(updateClock, 1000);
-    setupAutoScroll();
     await refreshAll();
     setInterval(() => {
       if (!document.hidden) refreshAll();
