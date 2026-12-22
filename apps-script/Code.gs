@@ -2885,6 +2885,294 @@ function jsonOut(obj, callbackName) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function xmlEscape(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function rssOut(xmlStr) {
+  return ContentService
+    .createTextOutput(String(xmlStr || ""))
+    .setMimeType(ContentService.MimeType.RSS);
+}
+
+var Tier1Feed = (function () {
+  var LTI_DEFAULT_BASE_YMD = "2025-08-27"; // 481 days as of 2026-12-21
+
+  function todayYmdChicago() {
+    return Utilities.formatDate(new Date(), "America/Chicago", "yyyy-MM-dd");
+  }
+
+  function daysSinceYmd(baseYmd, todayYmd) {
+    var m1 = String(baseYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    var m2 = String(todayYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m1 || !m2) return 0;
+    var t1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]), 12, 0, 0);
+    var t2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]), 12, 0, 0);
+    return Math.max(0, Math.floor((t2 - t1) / 86400000));
+  }
+
+  function normalizeBacklogStatus(raw) {
+    var s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (!s) return "";
+    if (s === "attention_required" || s === "attention_needed" || s === "awaiting_parts" || s === "awaiting") return "awaiting_parts";
+    if (s === "scheduled") return "scheduled";
+    return s;
+  }
+
+  function shortHash(obj) {
+    var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(obj || {}));
+    return Utilities.base64EncodeWebSafe(bytes).replace(/[^a-zA-Z0-9]/g, "").slice(0, 12);
+  }
+
+  function buildSnapshot(dashboardId) {
+    var dash = String(dashboardId || "ats-portal-v3").trim();
+    var now = new Date();
+    var todayYmd = todayYmdChicago();
+    var pubDateRfc = now.toUTCString();
+
+    var ltiKv = SheetStore.readKvKey(dash, "portal_lti_base_ymd_v1");
+    var baseYmd = (ltiKv && ltiKv.value && /^\d{4}-\d{2}-\d{2}$/.test(String(ltiKv.value.baseYmd || "").trim()))
+      ? String(ltiKv.value.baseYmd).trim()
+      : LTI_DEFAULT_BASE_YMD;
+    var ltiDays = daysSinceYmd(baseYmd, todayYmd);
+
+    var briefingKv = SheetStore.readKvKey(dash, "portal_tier1_briefing_v1");
+    var commRaw = (briefingKv && briefingKv.value && Array.isArray(briefingKv.value.items)) ? briefingKv.value.items : [];
+    var communication = commRaw.map(function (it) {
+      return {
+        id: String((it && it.id) || "").trim(),
+        text: String((it && it.text) || "").trim(),
+        completed: Boolean(it && it.completed)
+      };
+    }).filter(function (it) { return it.text !== ""; });
+
+    var statusMapKv = SheetStore.readKvKey(dash, "backlog_status_map_v1");
+    var statusMap = (statusMapKv && statusMapKv.value && typeof statusMapKv.value === "object") ? statusMapKv.value : {};
+
+    var smRes = SheetStore.readStatusMonitor();
+    var statusMonitor200 = (smRes && Array.isArray(smRes.items) ? smRes.items : []).filter(function (it) {
+      var subloc = String(it.subLocation || "").trim();
+      var opLow = String(it.operationalStatus || "").trim().toLowerCase();
+      return subloc.indexOf("200") !== -1 && (opLow === "down" || opLow === "reduced");
+    }).map(function (it) {
+      return {
+        assetId: String(it.assetId || "").trim(),
+        asset: String(it.assetDescription || it.assetId || "Asset").trim(),
+        status: String(it.operationalStatus || "").trim().toUpperCase(),
+        issue: String(it.workOrderDescription || "").trim(),
+        subLocation: String(it.subLocation || "").trim(),
+        wo: String(it.workOrderNumber || "").trim()
+      };
+    });
+
+    var pdRes = SheetStore.readPastDue(200);
+    var pmsDue = (pdRes && Array.isArray(pdRes.items) ? pdRes.items : []).filter(function (it) {
+      var subloc = String(it.Sublocation || "").trim();
+      if (subloc && subloc.indexOf("200") === -1) return false;
+      var due = String(it["Compliance Finish"] || "").trim().slice(0, 10);
+      var state = String(it["Due State"] || "").trim().toLowerCase();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return due <= todayYmd;
+      return state === "past_due" || state === "due_today";
+    }).map(function (it) {
+      var due = String(it["Compliance Finish"] || "").trim().slice(0, 10);
+      var isOverdue = /^\d{4}-\d{2}-\d{2}$/.test(due)
+        ? (due < todayYmd)
+        : (String(it["Due State"] || "").trim().toLowerCase() === "past_due");
+      return {
+        taskNumber: String(it["Task Number"] || "").trim(),
+        asset: String(it["Asset Description"] || it.Sublocation || "Asset").trim(),
+        tech: String(it["Assigned Tech"] || "Unassigned").trim(),
+        dueDate: due,
+        dueState: isOverdue ? "PAST DUE" : "DUE TODAY",
+        taskType: String(it["Task Type"] || "PM").trim().toUpperCase()
+      };
+    });
+
+    var ctRes = SheetStore.readCurrentTasks(200);
+    var newTasks = (ctRes && Array.isArray(ctRes.items) ? ctRes.items : []).map(function (it) {
+      return {
+        taskNumber: String(it["Task Number"] || "").trim(),
+        asset: String(it["Asset Description"] || it.Sublocation || "Asset").trim(),
+        description: String(it.Description || "").trim(),
+        operatingStatus: String(it["Operating Status"] || "").trim(),
+        status: String(it["Auto Status"] || "").trim()
+      };
+    });
+
+    var blRes = SheetStore.readBacklog(200);
+    var backlog = (blRes && Array.isArray(blRes.items) ? blRes.items : []).map(function (it) {
+      var taskNum = String(it["Task Number"] || "").trim();
+      var manual = taskNum ? String(statusMap[taskNum] || "").trim() : "";
+      var eff = normalizeBacklogStatus(manual || it["Auto Status"] || "");
+      return {
+        taskNumber: taskNum,
+        description: String(it.Description || "").trim(),
+        asset: String(it["Asset Description"] || "").trim(),
+        statusKey: eff,
+        statusLabel: eff === "awaiting_parts" ? "Attention Required" : (eff === "scheduled" ? "Scheduled" : "")
+      };
+    }).filter(function (it) {
+      return it.statusKey === "awaiting_parts" || it.statusKey === "scheduled";
+    });
+
+    return {
+      ok: true,
+      generatedAtIso: now.toISOString(),
+      pubDateRfc: pubDateRfc,
+      todayYmd: todayYmd,
+      lti: { days: ltiDays, sinceYmd: baseYmd },
+      communication: communication,
+      statusMonitor200: statusMonitor200,
+      pmsDue: pmsDue,
+      newTasks: newTasks,
+      backlog: backlog,
+      counts: {
+        communication: communication.length,
+        statusMonitor200: statusMonitor200.length,
+        pmsDue: pmsDue.length,
+        pastDueOnly: pmsDue.filter(function (p) { return p.dueState === "PAST DUE"; }).length,
+        newTasks: newTasks.length,
+        backlog: backlog.length
+      }
+    };
+  }
+
+  function buildRssXml(dashboardId) {
+    var snap = buildSnapshot(dashboardId);
+    var pub = xmlEscape(snap.pubDateRfc);
+    var lines = [];
+
+    lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+    lines.push('<rss version="2.0">');
+    lines.push('<channel>');
+    lines.push('  <title>Tier 1 Dashboard — Plant 200</title>');
+    lines.push('  <link>https://numericdreamz.github.io/WEBZv3/tier1-tv.html</link>');
+    lines.push('  <description>Live Plant 200 Tier 1 shift snapshot for Gemini Spark alerts.</description>');
+    lines.push('  <lastBuildDate>' + pub + '</lastBuildDate>');
+    lines.push('  <ttl>5</ttl>');
+
+    // 1. Pinned SMS-friendly Summary Snapshot item (GUID changes when any data changes)
+    var digestSig = shortHash({
+      today: snap.todayYmd,
+      lti: snap.lti.days,
+      comm: snap.communication,
+      sm: snap.statusMonitor200,
+      pm: snap.pmsDue,
+      nt: snap.newTasks,
+      bl: snap.backlog
+    });
+    var summaryParts = [];
+    summaryParts.push("Safety: " + snap.lti.days + " days without a lost time incident (since " + snap.lti.sinceYmd + ").");
+    summaryParts.push("Status Monitor (200): " + snap.counts.statusMonitor200 + " Down/Reduced" + (
+      snap.statusMonitor200.length
+        ? " — " + snap.statusMonitor200.map(function (s) { return s.asset + " (" + s.status + (s.issue ? ": " + s.issue : "") + ")"; }).join("; ")
+        : ""
+    ) + ".");
+    summaryParts.push("PMs/PdMs Due: " + snap.counts.pmsDue + " total (" + snap.counts.pastDueOnly + " past due)" + (
+      snap.pmsDue.length
+        ? " — " + snap.pmsDue.map(function (p) { return "#" + p.taskNumber + " " + p.asset + " [" + p.dueState + ", " + p.tech + "]"; }).join("; ")
+        : ""
+    ) + ".");
+    summaryParts.push("New Tasks: " + snap.counts.newTasks + (
+      snap.newTasks.length
+        ? " — " + snap.newTasks.map(function (t) { return "#" + t.taskNumber + " " + t.asset; }).join("; ")
+        : ""
+    ) + ".");
+    summaryParts.push("Backlog (Attn/Sched): " + snap.counts.backlog + (
+      snap.backlog.length
+        ? " — " + snap.backlog.map(function (b) { return "#" + b.taskNumber + " " + b.description + " [" + b.statusLabel + "]"; }).join("; ")
+        : ""
+    ) + ".");
+    if (snap.communication.length) {
+      summaryParts.push("Communication: " + snap.communication.map(function (c) { return c.text + (c.completed ? " (Done)" : ""); }).join("; ") + ".");
+    }
+
+    lines.push('  <item>');
+    lines.push('    <title>' + xmlEscape("Tier 1 Snapshot — " + snap.lti.days + "d LTI | " + snap.counts.statusMonitor200 + " Down/Red | " + snap.counts.pmsDue + " PMs | " + snap.counts.newTasks + " New | " + snap.counts.backlog + " Backlog") + '</title>');
+    lines.push('    <description>' + xmlEscape(summaryParts.join(" | ")) + '</description>');
+    lines.push('    <category>Summary</category>');
+    lines.push('    <guid isPermaLink="false">tier1-summary-' + digestSig + '</guid>');
+    lines.push('    <pubDate>' + pub + '</pubDate>');
+    lines.push('  </item>');
+
+    // 2. Safety LTI item (1 per day)
+    lines.push('  <item>');
+    lines.push('    <title>' + xmlEscape("Safety: " + snap.lti.days + " Days Without a Lost Time Incident") + '</title>');
+    lines.push('    <description>' + xmlEscape("Since " + snap.lti.sinceYmd) + '</description>');
+    lines.push('    <category>Safety</category>');
+    lines.push('    <guid isPermaLink="false">lti-' + xmlEscape(snap.todayYmd + "-" + snap.lti.days) + '</guid>');
+    lines.push('    <pubDate>' + pub + '</pubDate>');
+    lines.push('  </item>');
+
+    // 3. Status Monitor (200 Down/Reduced)
+    snap.statusMonitor200.forEach(function (s) {
+      var idKey = (s.assetId || s.asset).replace(/[^a-zA-Z0-9_-]/g, "_");
+      lines.push('  <item>');
+      lines.push('    <title>' + xmlEscape(s.status + ": " + s.asset) + '</title>');
+      lines.push('    <description>' + xmlEscape([s.issue, s.subLocation, s.wo ? "WO/Task " + s.wo : ""].filter(Boolean).join(" • ")) + '</description>');
+      lines.push('    <category>Status Monitor</category>');
+      lines.push('    <guid isPermaLink="false">status-' + xmlEscape(idKey + "-" + s.status + "-" + shortHash(s.issue)) + '</guid>');
+      lines.push('    <pubDate>' + pub + '</pubDate>');
+      lines.push('  </item>');
+    });
+
+    // 4. Past Due & Due Today PMs / PdMs (Plant 200)
+    snap.pmsDue.forEach(function (p) {
+      lines.push('  <item>');
+      lines.push('    <title>' + xmlEscape(p.dueState + " " + p.taskType + " #" + p.taskNumber + ": " + p.asset) + '</title>');
+      lines.push('    <description>' + xmlEscape("Assigned Tech: " + p.tech + " • Due: " + p.dueDate) + '</description>');
+      lines.push('    <category>' + xmlEscape(p.dueState === "PAST DUE" ? "Past Due PM" : "Due Today PM") + '</category>');
+      lines.push('    <guid isPermaLink="false">pm-' + xmlEscape(p.taskNumber + "-" + p.dueState.replace(/\s+/g, "_") + "-" + p.dueDate) + '</guid>');
+      lines.push('    <pubDate>' + pub + '</pubDate>');
+      lines.push('  </item>');
+    });
+
+    // 5. New Tasks
+    snap.newTasks.forEach(function (t) {
+      lines.push('  <item>');
+      lines.push('    <title>' + xmlEscape("New Task #" + t.taskNumber + ": " + t.asset) + '</title>');
+      lines.push('    <description>' + xmlEscape([t.description, t.operatingStatus ? "Asset: " + t.operatingStatus : "", t.status ? "Status: " + t.status : ""].filter(Boolean).join(" • ")) + '</description>');
+      lines.push('    <category>New Task</category>');
+      lines.push('    <guid isPermaLink="false">newtask-' + xmlEscape(t.taskNumber) + '</guid>');
+      lines.push('    <pubDate>' + pub + '</pubDate>');
+      lines.push('  </item>');
+    });
+
+    // 6. Backlog (Attention Required & Scheduled)
+    snap.backlog.forEach(function (b) {
+      lines.push('  <item>');
+      lines.push('    <title>' + xmlEscape("Backlog #" + b.taskNumber + " [" + b.statusLabel + "]: " + b.description) + '</title>');
+      lines.push('    <description>' + xmlEscape([b.asset, "Flag: " + b.statusLabel].filter(Boolean).join(" • ")) + '</description>');
+      lines.push('    <category>Backlog</category>');
+      lines.push('    <guid isPermaLink="false">backlog-' + xmlEscape(b.taskNumber + "-" + b.statusKey) + '</guid>');
+      lines.push('    <pubDate>' + pub + '</pubDate>');
+      lines.push('  </item>');
+    });
+
+    // 7. Communication items
+    snap.communication.forEach(function (c) {
+      lines.push('  <item>');
+      lines.push('    <title>' + xmlEscape("Communication" + (c.completed ? " (Done)" : "") + ": " + c.text) + '</title>');
+      lines.push('    <description>' + xmlEscape(c.text) + '</description>');
+      lines.push('    <category>Communication</category>');
+      lines.push('    <guid isPermaLink="false">comm-' + xmlEscape((c.id || shortHash(c.text)) + (c.completed ? "-done" : "")) + '</guid>');
+      lines.push('    <pubDate>' + pub + '</pubDate>');
+      lines.push('  </item>');
+    });
+
+    lines.push('</channel>');
+    lines.push('</rss>');
+    return lines.join('\n');
+  }
+
+  return { buildSnapshot: buildSnapshot, buildRssXml: buildRssXml };
+})();
+
 function textOut(msg) {
   return ContentService
     .createTextOutput(String(msg || ""))
@@ -2958,6 +3246,12 @@ function doGet(e) {
     }
     if (action === "efp_probe") {
       return jsonOut(HttpClient.probeOData(), cb);
+    }
+    if (action === "tier1_rss" || action === "tier1_feed") {
+      return rssOut(Tier1Feed.buildRssXml(dashboardId));
+    }
+    if (action === "tier1_json") {
+      return jsonOut(Tier1Feed.buildSnapshot(dashboardId), cb);
     }
     return jsonOut({ ok: false, error: "Unknown action: " + action }, cb);
   } catch (err) {
