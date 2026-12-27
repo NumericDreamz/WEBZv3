@@ -1016,6 +1016,16 @@ body{
   color: #b5e3ff;
   border-color: #2c6c9e;
 }
+.backlogStatusPill.backlogStatus-hold{
+  background: rgba(255,255,255,0.10);
+  color: rgba(255,255,255,0.88);
+  border-color: rgba(255,255,255,0.34);
+}
+:root[data-theme="light"] .backlogStatusPill.backlogStatus-hold{
+  background: rgba(0,0,0,0.08);
+  color: rgba(0,0,0,0.78);
+  border-color: rgba(0,0,0,0.28);
+}
 .backlogValue .bl-pbdMissing{
   color: var(--badDot, #ff5c5c);
   font-weight: 800;
