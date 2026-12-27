@@ -12,9 +12,9 @@
     { key: "in_progress",    label: "In Progress" },
     { key: "on_order",       label: "On Order" },
     { key: "contractor",     label: "Contractor" },
-    { key: "scheduled",      label: "Scheduled" },
+    { key: "scheduled",      label: "Kitted" },
     { key: "complete",       label: "Complete" },
-    { key: "",               label: "Unassigned" }
+    { key: "hold",           label: "HOLD" }
   ];
 
   function esc(s) {
@@ -141,8 +141,9 @@
     if (status === "in_progress")    return { cls: "backlogStatus-in_progress",    text: "In Progress" };
     if (status === "on_order")       return { cls: "backlogStatus-on_order",       text: "On Order" };
     if (status === "contractor")     return { cls: "backlogStatus-contractor",     text: "Contractor" };
-    if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Scheduled" };
+    if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Kitted" };
     if (status === "complete")       return { cls: "backlogStatus-complete",       text: "Complete" };
+    if (status === "hold")           return { cls: "backlogStatus-hold",           text: "HOLD" };
     return null;
   }
 
@@ -213,7 +214,7 @@
   }
 
   function applyStatusToRow(rowEl, status) {
-    rowEl.classList.remove("status-awaiting_parts","status-in_progress","status-on_order","status-contractor","status-scheduled","status-complete");
+    rowEl.classList.remove("status-awaiting_parts","status-in_progress","status-on_order","status-contractor","status-scheduled","status-complete","status-hold");
     if (status) rowEl.classList.add("status-" + status);
 
     const slot = rowEl.querySelector(".backlogStatusSlot");
@@ -224,14 +225,14 @@
   }
 
   function calcSummary(items, statusMap) {
-    const counts = { awaiting_parts: 0, in_progress: 0, on_order: 0, contractor: 0, scheduled: 0, complete: 0, "": 0 };
+    const counts = { awaiting_parts: 0, in_progress: 0, on_order: 0, contractor: 0, scheduled: 0, complete: 0, hold: 0 };
 
     items.forEach((item, idx) => {
       const taskRaw = String(pickTask(item) ?? "").trim();
       const taskKey = taskRaw || ("row_" + idx);
       const st = resolveEffectiveStatus(item, taskKey, statusMap);
       if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
-      else counts[""] += 1;
+      else counts.hold += 1;
     });
 
     return { total: items.length, counts };
@@ -266,7 +267,7 @@
         { key: "contractor",     cls: "seg-contractor" },
         { key: "scheduled",      cls: "seg-scheduled" },
         { key: "complete",       cls: "seg-complete" },
-        { key: "",               cls: "seg-unassigned" }
+        { key: "hold",           cls: "seg-unassigned" }
       ];
 
       for (const s of segs) {
@@ -301,6 +302,8 @@
 
     legendHost.innerHTML = STATUS_ORDER.map(s => {
       const n = summary.counts?.[s.key] || 0;
+      const pctNum = total ? Math.round((n / total) * 100) : 0;
+      if (pctNum === 0) return "";
       const dotCls =
         s.key === "awaiting_parts" ? "dot-awaiting_parts" :
         s.key === "in_progress" ? "dot-in_progress" :
@@ -314,10 +317,10 @@
         <div class="blw-legendRow">
           <div class="blw-dot ${dotCls}"></div>
           <div>${esc(s.label)}</div>
-          <div style="opacity:.9; font-weight:900;">${esc(pct(n))}</div>
+          <div style="opacity:.9; font-weight:900;">${esc(pctNum + "%")}</div>
         </div>
       `;
-    }).join("");
+    }).filter(Boolean).join("");
   }
 
   async function fetchBacklog(limit, forceSync = false) {
@@ -455,7 +458,7 @@
           const legendHost2 = document.getElementById("blwLegend");
           if (legendHost2) legendHost2.innerHTML = `<div class="blw-legendSub">Unavailable</div>`;
 
-          renderIndicator({ total: 0, counts: { awaiting_parts: 0, in_progress: 0, on_order: 0, contractor: 0, scheduled: 0, complete: 0, "": 0 } });
+          renderIndicator({ total: 0, counts: { awaiting_parts: 0, in_progress: 0, on_order: 0, contractor: 0, scheduled: 0, complete: 0, hold: 0 } });
         } finally {
           setBusy(false);
         }
