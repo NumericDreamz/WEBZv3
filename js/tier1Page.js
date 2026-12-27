@@ -67,8 +67,9 @@
     if (status === "in_progress")    return { cls: "backlogStatus-in_progress",    text: "In Progress" };
     if (status === "on_order")       return { cls: "backlogStatus-on_order",       text: "On Order" };
     if (status === "contractor")     return { cls: "backlogStatus-contractor",     text: "Contractor" };
-    if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Scheduled" };
+    if (status === "scheduled")      return { cls: "backlogStatus-scheduled",      text: "Kitted" };
     if (status === "complete")       return { cls: "backlogStatus-complete",       text: "Complete" };
+    if (status === "hold")           return { cls: "backlogStatus-hold",           text: "HOLD" };
     return { cls: "backlogStatus-awaiting_parts", text: "Attention Required" };
   }
 
@@ -76,7 +77,8 @@
     const s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     if (!s) return "";
     if (s === "attention_required" || s === "attention_needed" || s === "awaiting_parts" || s === "awaiting") return "awaiting_parts";
-    if (s === "scheduled") return "scheduled";
+    if (s === "scheduled" || s === "kitted") return "scheduled";
+    if (s === "hold") return "hold";
     if (s === "on_order") return "on_order";
     if (s === "in_progress") return "in_progress";
     if (s === "contractor") return "contractor";
@@ -356,7 +358,7 @@
     if (sumEl) sumEl.textContent = String(wanted.length);
 
     if (!wanted.length) {
-      listEl.innerHTML = `<div class="t1-empty">No backlog items flagged as Attention Required or Scheduled.</div>`;
+      listEl.innerHTML = `<div class="t1-empty">No backlog items flagged as Attention Required or Kitted.</div>`;
       return;
     }
 

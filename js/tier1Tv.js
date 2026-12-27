@@ -66,7 +66,8 @@
     const s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     if (!s) return "";
     if (s === "attention_required" || s === "attention_needed" || s === "awaiting_parts" || s === "awaiting") return "awaiting_parts";
-    if (s === "scheduled") return "scheduled";
+    if (s === "scheduled" || s === "kitted") return "scheduled";
+    if (s === "hold") return "hold";
     if (s === "on_order") return "on_order";
     if (s === "in_progress") return "in_progress";
     if (s === "contractor") return "contractor";
@@ -79,8 +80,9 @@
     if (status === "in_progress") return { cls: "is-progress", text: "In Progress" };
     if (status === "on_order") return { cls: "is-order", text: "On Order" };
     if (status === "contractor") return { cls: "is-contractor", text: "Contractor" };
-    if (status === "scheduled") return { cls: "is-sched", text: "Scheduled" };
+    if (status === "scheduled") return { cls: "is-sched", text: "Kitted" };
     if (status === "complete") return { cls: "is-done", text: "Complete" };
+    if (status === "hold") return { cls: "is-hold", text: "HOLD" };
     return { cls: "is-attn", text: "Attention Required" };
   }
 
@@ -323,7 +325,7 @@
     setCount("tvBacklogCount", wanted.length, attnCount > 0 ? "alert" : (wanted.length === 0 ? "ok" : ""));
 
     if (!wanted.length) {
-      inner.innerHTML = `<div class="tv-empty is-clear">No Attention Required or Scheduled Backlog Items</div>`;
+      inner.innerHTML = `<div class="tv-empty is-clear">No Attention Required or Kitted Backlog Items</div>`;
       return;
     }
 
