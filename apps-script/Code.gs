@@ -3014,7 +3014,7 @@ var Tier1Feed = (function () {
         description: String(it.Description || "").trim(),
         asset: String(it["Asset Description"] || "").trim(),
         statusKey: eff,
-        statusLabel: eff === "awaiting_parts" ? "Attention Required" : (eff === "scheduled" ? "Scheduled" : "")
+        statusLabel: eff === "awaiting_parts" ? "Attention Required" : (eff === "scheduled" ? "Kitted" : "")
       };
     }).filter(function (it) {
       return it.statusKey === "awaiting_parts" || it.statusKey === "scheduled";
