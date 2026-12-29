@@ -3185,8 +3185,100 @@ function isAuthorized(tokenParam) {
   return String(tokenParam || "").trim() === expected;
 }
 
+function readCompletedTasks200(limit) {
+  var token = TokenService.getBearerToken();
+  if (!token) {
+    return { ok: false, error: "No WEBZ v3 Bearer token set.", items: [] };
+  }
+  var siteId = V3Config.DEFAULTS.siteId;
+  var top = Math.min(200, Math.max(1, parseInt(limit || 100, 10) || 100));
+  var filter = "(obj/siteid eq '" + siteId + "') and ((obj/status eq 'complete') or (obj/status eq 'completed'))";
+  var url = "https://api.ats.k8p.efactorypro.com/tasks/odata/tasks" +
+    "?$expand=" + encodeURIComponent("obj") +
+    "&$filter=" + encodeURIComponent(filter) +
+    "&$top=" + top +
+    "&$orderby=" + encodeURIComponent("obj/gridproperties/displayidnumber desc") +
+    "&$count=true";
+
+  var resp = UrlFetchApp.fetch(url, {
+    method: "get",
+    muteHttpExceptions: true,
+    headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+  });
+  var code = resp.getResponseCode();
+  if (code < 200 || code >= 300) {
+    return { ok: false, httpStatus: code, authError: (code === 401 || code === 403), error: "EFP HTTP " + code, items: [] };
+  }
+  var json = null;
+  try { json = JSON.parse(resp.getContentText() || "{}"); } catch (_) {}
+  var rows = (json && Array.isArray(json.value)) ? json.value : [];
+
+  var items = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    var subloc = String(ae.sublocationname || "").trim();
+    var sublocFallback = (String(o.assignedentitytype || "").toLowerCase() === "sublocation")
+      ? String(ae.description || ae.displayid || "").trim()
+      : "";
+    var assetId = String(ae.secondaryid || ae.displayid || "").trim();
+    var desc = String(o.description || "").trim();
+    var assetDesc = String(ae.description || "").trim();
+
+    var hasSubloc200 = (subloc + " " + sublocFallback).indexOf("200") !== -1;
+    var hasAsset200 = (assetId + " " + String(ae.displayid || "")).indexOf("200") !== -1;
+    var hasDesc200 = (desc + " " + assetDesc).indexOf("200") !== -1;
+
+    if (!hasSubloc200 && !hasAsset200 && !hasDesc200) continue;
+
+    var completedAt = "";
+    if (Array.isArray(o.statushistory)) {
+      for (var h = o.statushistory.length - 1; h >= 0; h--) {
+        var hist = o.statushistory[h] || {};
+        var st = String(hist.status || "").toLowerCase();
+        if ((st === "completed" || st === "complete") && hist.startdt) {
+          completedAt = String(hist.startdt);
+          break;
+        }
+      }
+    }
+    if (!completedAt) completedAt = String(o.completeddt || o.modifieddt || "");
+
+    var matches = [];
+    if (hasSubloc200) matches.push("Subloc");
+    if (hasAsset200) matches.push("Asset ID");
+    if (hasDesc200) matches.push("Desc");
+
+    items.push({
+      id: String(r.id || o.id || ""),
+      taskNumber: String(o.displayid || gp.displayidnumber || ""),
+      woNumber: String(wo.displayidnumber || ""),
+      taskType: String(o.type || wo.type || "").toUpperCase(),
+      description: desc,
+      assetId: assetId,
+      assetDescription: assetDesc || subloc,
+      sublocation: subloc || sublocFallback,
+      completedAt: completedAt,
+      matchedBy: matches.join(", ")
+    });
+  }
+
+  items.sort(function (a, b) {
+    return (Date.parse(a.completedAt || "") || 0) - (Date.parse(b.completedAt || "") || 0);
+  });
+
+  return { ok: true, count: items.length, items: items };
+}
+
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  if (String(p.page || "").trim().toLowerCase() === "super") {
+    return superRenderApp();
+  }
   var cb = p.callback ? String(p.callback).trim() : "";
 
   if (!isAuthorized(p.token)) {
@@ -3219,6 +3311,11 @@ function doGet(e) {
       var pdLimit = parseInt(String(p.limit || "200"), 10);
       if (isNaN(pdLimit) || pdLimit < 1) pdLimit = 200;
       return jsonOut(SheetStore.readPastDue(pdLimit), cb);
+    }
+    if (action === "completed_200" || action === "completed200") {
+      var c2Limit = parseInt(String(p.limit || "100"), 10);
+      if (isNaN(c2Limit) || c2Limit < 1) c2Limit = 100;
+      return jsonOut(readCompletedTasks200(c2Limit), cb);
     }
     if (action === "metrics") {
       return jsonOut(SheetStore.readMetrics(), cb);
