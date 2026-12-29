@@ -18,7 +18,7 @@
   <script src="js/config.js?v=20261216_01" defer></script>
   <script src="js/storage.js?v=20261216_01" defer></script>
   <script src="js/persistence.js?v=20261216_01" defer></script>
-  <script src="js/api.js?v=20261221_01" defer></script>
+  <script src="js/api.js?v=20261229_01" defer></script>
   <script src="js/authPrompt.js?v=20261221_01" defer></script>
 
   <script src="js/widgets/monthly.js?v=20260208_1" defer></script>
@@ -31,6 +31,9 @@
   <!-- Current Tasks widget -->
   <script src="js/widgets/currentTasks.js?v=20261227_01" defer></script>
 
+  <!-- Completed (200) pending review widget -->
+  <script src="js/widgets/completed200.js?v=20261229_01" defer></script>
+
   <!-- Past Due (PM/PdM compliance finish) widget -->
   <script src="js/widgets/pastDue.js?v=20261221_03" defer></script>
 
@@ -39,7 +42,7 @@
 
   <script src="js/widgets/statusMini.js?v=20261217_04" defer></script>
 
-  <script src="js/app.js?v=20261221_01" defer></script>
+  <script src="js/app.js?v=20261229_01" defer></script>
 </head>
 
 <body>
@@ -111,6 +114,21 @@
         </div>
       </section>
       <!-- ================= CURRENT TASKS WIDGET END ================= -->
+
+      <!-- ================ COMPLETED (200) WIDGET START ================ -->
+      <section id="completed200Widget" class="widget completed200Widget" aria-label="Completed 200 Tasks">
+        <div class="ct-head">
+          <div class="ct-headLeft">
+            <div class="ct-headTitle">Completed (200)</div>
+            <span id="c2Count" class="ct-countBadge" aria-label="Completed 200 tasks">0</span>
+          </div>
+          <button id="c2RefreshBtn" class="btn subtle" type="button">Refresh</button>
+        </div>
+        <div id="c2List" class="c2-list">
+          <div class="ct-empty">Loading completed 200 tasks…</div>
+        </div>
+      </section>
+      <!-- ================= COMPLETED (200) WIDGET END ================= -->
 
       <!-- =================== PAST DUE WIDGET START ================== -->
       <section id="pastDueWidget" class="widget pastDueWidget" aria-label="Past Due PM and PdM Tasks">
