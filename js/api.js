@@ -288,6 +288,11 @@
     return res;
   }
 
+  async function getCompleted200(opts = {}) {
+    const limit = Number(opts.limit || 100);
+    return await jsonpCall("completed_200", { limit });
+  }
+
   async function syncMetricsMonth(monthYm) {
     return await syncModule("metrics", { month: monthYm });
   }
@@ -306,6 +311,7 @@
     getStatusItems,
     getCurrentTasks,
     getPastDue,
+    getCompleted200,
     getMetrics,
     syncMetricsMonth
   };
