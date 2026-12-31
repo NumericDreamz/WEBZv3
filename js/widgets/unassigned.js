@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  console.log("[Unassigned] build 2026-12-31_02 loaded");
+  console.log("[Unassigned] build 2026-12-31_03 loaded");
 
   window.PortalWidgets = window.PortalWidgets || {};
 
@@ -42,9 +42,10 @@
 
   function startUrgency(startYmd) {
     const d = daysUntilYmd(startYmd);
-    if (d === null) return { rowCls: "ua-orange", tagCls: "ua-tag-orange", label: "" };
+    if (d === null) return { rowCls: "ua-yellow", tagCls: "ua-tag-yellow", label: "" };
     if (d <= 1) return { rowCls: "ua-red", tagCls: "ua-tag-red", label: d < 0 ? `${Math.abs(d)}d past start` : d === 0 ? "Starts today" : "Starts tomorrow" };
-    if (d < 5) return { rowCls: "ua-orange", tagCls: "ua-tag-orange", label: `Starts in ${d}d` };
+    if (d === 2) return { rowCls: "ua-orange", tagCls: "ua-tag-orange", label: "Starts in 2d" };
+    if (d < 5) return { rowCls: "ua-yellow", tagCls: "ua-tag-yellow", label: `Starts in ${d}d` };
     return { rowCls: "ua-green", tagCls: "ua-tag-green", label: `Starts in ${d}d` };
   }
 
@@ -89,9 +90,13 @@
         border-color: rgba(74, 222, 128, 0.58);
         background: rgba(22, 101, 52, 0.24);
       }
+      .unassignedWidget .ua-row.ua-yellow{
+        border-color: rgba(250, 204, 21, 0.72);
+        background: rgba(161, 98, 7, 0.24);
+      }
       .unassignedWidget .ua-row.ua-orange{
-        border-color: rgba(251, 146, 60, 0.72);
-        background: rgba(194, 65, 12, 0.24);
+        border-color: rgba(251, 146, 60, 0.76);
+        background: rgba(194, 65, 12, 0.28);
       }
       .unassignedWidget .ua-row.ua-red{
         border-color: rgba(248, 113, 113, 0.82);
@@ -102,9 +107,14 @@
         border-color: rgba(74, 222, 128, 0.78);
         color: #dcfce7;
       }
+      .unassignedWidget .ua-tag-yellow{
+        background: rgba(161, 98, 7, 0.48);
+        border-color: rgba(250, 204, 21, 0.82);
+        color: #fef9c3;
+      }
       .unassignedWidget .ua-tag-orange{
-        background: rgba(194, 65, 12, 0.48);
-        border-color: rgba(251, 146, 60, 0.82);
+        background: rgba(194, 65, 12, 0.50);
+        border-color: rgba(251, 146, 60, 0.85);
         color: #ffedd5;
       }
       .unassignedWidget .ua-tag-red{
