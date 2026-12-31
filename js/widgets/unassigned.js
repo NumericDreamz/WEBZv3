@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  console.log("[Unassigned] build 2026-12-31_01 loaded");
+  console.log("[Unassigned] build 2026-12-31_02 loaded");
 
   window.PortalWidgets = window.PortalWidgets || {};
 
@@ -14,6 +14,38 @@
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#039;");
+  }
+
+  function getTodayYmdChicago() {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Chicago",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(new Date());
+    } catch (_) {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+  }
+
+  function daysUntilYmd(ymdRaw) {
+    const m = String(ymdRaw || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const today = getTodayYmdChicago().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!today) return null;
+    const tNow = Date.UTC(Number(today[1]), Number(today[2]) - 1, Number(today[3]), 12, 0, 0);
+    const tTarget = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+    return Math.round((tTarget - tNow) / 86400000);
+  }
+
+  function startUrgency(startYmd) {
+    const d = daysUntilYmd(startYmd);
+    if (d === null) return { rowCls: "ua-orange", tagCls: "ua-tag-orange", label: "" };
+    if (d <= 1) return { rowCls: "ua-red", tagCls: "ua-tag-red", label: d < 0 ? `${Math.abs(d)}d past start` : d === 0 ? "Starts today" : "Starts tomorrow" };
+    if (d < 5) return { rowCls: "ua-orange", tagCls: "ua-tag-orange", label: `Starts in ${d}d` };
+    return { rowCls: "ua-green", tagCls: "ua-tag-green", label: `Starts in ${d}d` };
   }
 
   function formatDue(ymdRaw) {
@@ -52,6 +84,33 @@
         border-radius: 12px;
         border: 1px solid rgba(251, 191, 36, 0.55);
         background: rgba(161, 98, 7, 0.16);
+      }
+      .unassignedWidget .ua-row.ua-green{
+        border-color: rgba(74, 222, 128, 0.58);
+        background: rgba(22, 101, 52, 0.24);
+      }
+      .unassignedWidget .ua-row.ua-orange{
+        border-color: rgba(251, 146, 60, 0.72);
+        background: rgba(194, 65, 12, 0.24);
+      }
+      .unassignedWidget .ua-row.ua-red{
+        border-color: rgba(248, 113, 113, 0.82);
+        background: rgba(153, 27, 27, 0.34);
+      }
+      .unassignedWidget .ua-tag-green{
+        background: rgba(22, 101, 52, 0.45);
+        border-color: rgba(74, 222, 128, 0.78);
+        color: #dcfce7;
+      }
+      .unassignedWidget .ua-tag-orange{
+        background: rgba(194, 65, 12, 0.48);
+        border-color: rgba(251, 146, 60, 0.82);
+        color: #ffedd5;
+      }
+      .unassignedWidget .ua-tag-red{
+        background: rgba(153, 27, 27, 0.54);
+        border-color: rgba(248, 113, 113, 0.88);
+        color: #fee2e2;
       }
       .unassignedWidget .ua-main{
         min-width: 0;
@@ -136,18 +195,21 @@
 
     listEl.hidden = false;
     listEl.innerHTML = list.map((it) => {
+      const urg = startUrgency(it.complianceStart);
       const subParts = [
         it.assetDescription || it.sublocation || "",
         it.assetId ? `ID: ${it.assetId}` : "",
+        it.complianceStart ? `Start ${formatDue(it.complianceStart)}` : "",
         it.complianceFinish ? `Due ${formatDue(it.complianceFinish)}` : ""
       ].filter(Boolean);
       return `
-        <div class="ua-row">
+        <div class="ua-row ${urg.rowCls}">
           <div class="ua-main">
             <div class="ua-top">
               <span class="ua-num">#${esc(it.taskNumber || "—")}</span>
               ${it.taskType ? `<span class="ua-tag">${esc(it.taskType)}</span>` : ""}
-              <span class="ua-tag ua-countWarn">Unassigned</span>
+              ${urg.label ? `<span class="ua-tag ${urg.tagCls}">${esc(urg.label)}</span>` : ""}
+              <span class="ua-tag ${urg.tagCls}">Unassigned</span>
               <span class="ua-tag">Ready For Execution</span>
             </div>
             <div class="ua-desc">${esc(it.description || "No description")}</div>
