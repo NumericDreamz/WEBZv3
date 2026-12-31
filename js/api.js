@@ -293,6 +293,11 @@
     return await jsonpCall("completed_200", { limit });
   }
 
+  async function getUnassigned200(opts = {}) {
+    const limit = Number(opts.limit || 100);
+    return await jsonpCall("unassigned_200", { limit });
+  }
+
   async function syncMetricsMonth(monthYm) {
     return await syncModule("metrics", { month: monthYm });
   }
@@ -312,6 +317,7 @@
     getCurrentTasks,
     getPastDue,
     getCompleted200,
+    getUnassigned200,
     getMetrics,
     syncMetricsMonth
   };
