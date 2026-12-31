@@ -3275,6 +3275,117 @@ function readCompletedTasks200(limit) {
   return { ok: true, count: items.length, items: items };
 }
 
+function readUnassigned200(limit) {
+  var token = TokenService.getBearerToken();
+  if (!token) {
+    return { ok: false, error: "No WEBZ v3 Bearer token set.", items: [] };
+  }
+  var siteId = V3Config.DEFAULTS.siteId;
+  var top = Math.min(200, Math.max(1, parseInt(limit || 100, 10) || 100));
+  var filter = "(obj/siteid eq '" + siteId + "') and (obj/status eq 'ready for execution')";
+  var url = "https://api.ats.k8p.efactorypro.com/tasks/odata/tasks" +
+    "?$expand=" + encodeURIComponent("obj") +
+    "&$filter=" + encodeURIComponent(filter) +
+    "&$top=" + top +
+    "&$orderby=" + encodeURIComponent("obj/gridproperties/displayidnumber desc") +
+    "&$count=true";
+
+  var resp = UrlFetchApp.fetch(url, {
+    method: "get",
+    muteHttpExceptions: true,
+    headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+  });
+  var code = resp.getResponseCode();
+  if (code < 200 || code >= 300) {
+    return { ok: false, httpStatus: code, authError: (code === 401 || code === 403), error: "EFP HTTP " + code, items: [] };
+  }
+  var json = null;
+  try { json = JSON.parse(resp.getContentText() || "{}"); } catch (_) {}
+  var rows = (json && Array.isArray(json.value)) ? json.value : [];
+  var peopleMap = {};
+  try { peopleMap = EfpTaskHelpers.getPeopleNameMap(); } catch (_) {}
+
+  var items = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var o = (r.obj && typeof r.obj === "object") ? r.obj : r;
+    var meta = r.meta || {};
+    if (meta.isDeleted) continue;
+
+    var st = String(o.status || "").trim().toLowerCase();
+    if (st !== "ready for execution") continue;
+
+    var gp = o.gridproperties || {};
+    var ae = gp.assignedentity || {};
+    var wo = gp.workorder || {};
+
+    // Task Type must be PM / PD / PdM (or description starts with PdM / MHM)
+    var oType = String(o.type || "").trim().toLowerCase();
+    var woType = String(wo.type || "").trim().toLowerCase();
+    var desc = String(o.description || "").trim();
+    var descLow = desc.toLowerCase();
+    var descNoPrefix = descLow.replace(/^(?:0?564|200)[\s_-]+/, "");
+    var isPmFamily = (oType === "pm" || oType === "pd" || oType === "pdm") ||
+                     (!oType && (woType === "pm" || woType === "pd" || woType === "pdm")) ||
+                     /^(?:pdm|mhm)\b/.test(descLow) || /^(?:pdm|mhm)\b/.test(descNoPrefix);
+    if (!isPmFamily) continue;
+
+    // Must meet the 200 criteria (sublocation, asset ID, or description contains "200")
+    var subloc = String(ae.sublocationname || "").trim();
+    var sublocFallback = (String(o.assignedentitytype || "").toLowerCase() === "sublocation")
+      ? String(ae.description || ae.displayid || "").trim()
+      : "";
+    var assetId = String(ae.secondaryid || ae.displayid || "").trim();
+    var assetDesc = String(ae.description || "").trim();
+
+    var has200 = (subloc + " " + sublocFallback).indexOf("200") !== -1 ||
+                 (assetId + " " + String(ae.displayid || "")).indexOf("200") !== -1 ||
+                 (desc + " " + assetDesc).indexOf("200") !== -1;
+    if (!has200) continue;
+
+    // Must be UNASSIGNED (no technician name in skillsets)
+    var skillsets = Array.isArray(gp.skillsets) ? gp.skillsets : [];
+    var hasTech = false;
+    for (var s = 0; s < skillsets.length; s++) {
+      var sk = skillsets[s] || {};
+      var full = [sk.firstname || "", sk.lastname || ""]
+        .map(function (p) { return String(p).trim(); })
+        .filter(Boolean)
+        .join(" ");
+      if (!full && sk.technicianid && peopleMap) {
+        full = String(peopleMap[String(sk.technicianid).trim().toLowerCase()] || "").trim();
+      }
+      if (full) {
+        hasTech = true;
+        break;
+      }
+    }
+    if (hasTech) continue;
+
+    var dueRaw = String(o.compliancefinishdt || "").trim().slice(0, 10);
+    items.push({
+      id: String(r.id || o.id || ""),
+      taskNumber: String(o.displayid || gp.displayidnumber || ""),
+      woNumber: String(wo.displayidnumber || ""),
+      taskType: String(o.type || wo.type || "").toUpperCase(),
+      description: desc,
+      assetId: assetId,
+      assetDescription: assetDesc || subloc,
+      sublocation: subloc || sublocFallback,
+      complianceFinish: dueRaw
+    });
+  }
+
+  items.sort(function (a, b) {
+    if (a.complianceFinish && b.complianceFinish && a.complianceFinish !== b.complianceFinish) {
+      return a.complianceFinish < b.complianceFinish ? -1 : 1;
+    }
+    return (Number(a.taskNumber) || 0) - (Number(b.taskNumber) || 0);
+  });
+
+  return { ok: true, count: items.length, items: items };
+}
+
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (String(p.page || "").trim().toLowerCase() === "super") {
@@ -3317,6 +3428,11 @@ function doGet(e) {
       var c2Limit = parseInt(String(p.limit || "100"), 10);
       if (isNaN(c2Limit) || c2Limit < 1) c2Limit = 100;
       return jsonOut(readCompletedTasks200(c2Limit), cb);
+    }
+    if (action === "unassigned_200" || action === "unassigned200") {
+      var u2Limit = parseInt(String(p.limit || "100"), 10);
+      if (isNaN(u2Limit) || u2Limit < 1) u2Limit = 100;
+      return jsonOut(readUnassigned200(u2Limit), cb);
     }
     if (action === "metrics") {
       return jsonOut(SheetStore.readMetrics(), cb);
