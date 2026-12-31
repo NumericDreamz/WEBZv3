@@ -3231,10 +3231,14 @@ function readCompletedTasks200(limit) {
     var assetDesc = String(ae.description || "").trim();
 
     var hasSubloc200 = (subloc + " " + sublocFallback).indexOf("200") !== -1;
-    var hasAsset200 = (assetId + " " + String(ae.displayid || "")).indexOf("200") !== -1;
-    var hasDesc200 = (desc + " " + assetDesc).indexOf("200") !== -1;
+    var hasAsset200 = !subloc && /(?:^|[^0-9])200(?:[^0-9]|$)/.test(assetId + " " + String(ae.displayid || ""));
+    var hasDesc200 = !subloc && /(?:^|[^0-9])200(?:[^0-9]|$)/.test(desc + " " + assetDesc);
 
-    if (!hasSubloc200 && !hasAsset200 && !hasDesc200) continue;
+    if (subloc) {
+      if (subloc.indexOf("200") === -1) continue;
+    } else if (!hasSubloc200 && !hasAsset200 && !hasDesc200) {
+      continue;
+    }
 
     var completedAt = "";
     if (Array.isArray(o.statushistory)) {
@@ -3338,10 +3342,15 @@ function readUnassigned200(limit) {
     var assetId = String(ae.secondaryid || ae.displayid || "").trim();
     var assetDesc = String(ae.description || "").trim();
 
-    var has200 = (subloc + " " + sublocFallback).indexOf("200") !== -1 ||
-                 (assetId + " " + String(ae.displayid || "")).indexOf("200") !== -1 ||
-                 (desc + " " + assetDesc).indexOf("200") !== -1;
-    if (!has200) continue;
+    var hasSubloc200 = (subloc + " " + sublocFallback).indexOf("200") !== -1;
+    if (subloc) {
+      if (subloc.indexOf("200") === -1) continue;
+    } else {
+      var has200 = hasSubloc200 ||
+                   /(?:^|[^0-9])200(?:[^0-9]|$)/.test(assetId + " " + String(ae.displayid || "")) ||
+                   /(?:^|[^0-9])200(?:[^0-9]|$)/.test(desc + " " + assetDesc);
+      if (!has200) continue;
+    }
 
     // Must be UNASSIGNED (no technician name in skillsets)
     var skillsets = Array.isArray(gp.skillsets) ? gp.skillsets : [];
@@ -3362,6 +3371,7 @@ function readUnassigned200(limit) {
     }
     if (hasTech) continue;
 
+    var startRaw = String(o.compliancestartdt || "").trim().slice(0, 10);
     var dueRaw = String(o.compliancefinishdt || "").trim().slice(0, 10);
     items.push({
       id: String(r.id || o.id || ""),
@@ -3372,6 +3382,7 @@ function readUnassigned200(limit) {
       assetId: assetId,
       assetDescription: assetDesc || subloc,
       sublocation: subloc || sublocFallback,
+      complianceStart: startRaw,
       complianceFinish: dueRaw
     });
   }
