@@ -1533,10 +1533,11 @@ var EfpTaskHelpers = (function () {
     var ae = gp.assignedentity || {};
     var wo = gp.workorder || {};
 
-    // Task Type != PM
+    // Task Type != PM / PD / PdM
     var oType = String(o.type || "").trim().toLowerCase();
     var woType = String(wo.type || "").trim().toLowerCase();
-    if (oType === "pm" || (!oType && woType === "pm")) return false;
+    var excludedTypes = { pm: true, pd: true, pdm: true };
+    if (excludedTypes[oType] || (!oType && excludedTypes[woType])) return false;
 
     // Sublocation contains "200"
     if (!matchesSublocation200(o, ae)) return false;
