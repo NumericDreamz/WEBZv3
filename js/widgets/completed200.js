@@ -150,14 +150,18 @@
     }
 
     if (errorMsg && !list.length) {
+      root.hidden = false;
       listEl.innerHTML = `<div class="ct-empty">${esc(errorMsg)}</div>`;
       return;
     }
 
     if (!list.length) {
-      listEl.innerHTML = `<div class="ct-empty">No completed Plant 200 tasks pending review.</div>`;
+      root.hidden = true;
+      listEl.innerHTML = "";
       return;
     }
+
+    root.hidden = false;
 
     listEl.innerHTML = list.map((it) => {
       const sla = slaMeta(it.completedAt);

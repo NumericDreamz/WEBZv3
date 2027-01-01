@@ -253,14 +253,18 @@
     if (countEl) countEl.textContent = String(items.length);
 
     if (state.error && !items.length) {
+      root.hidden = false;
       grid.innerHTML = `<div class="ct-empty">${esc(state.error)}</div>`;
       return;
     }
 
     if (!items.length) {
-      grid.innerHTML = `<div class="ct-empty">No active Plant 200 tasks created since 6:00 AM.</div>`;
+      root.hidden = true;
+      grid.innerHTML = "";
       return;
     }
+
+    root.hidden = false;
 
     const statusMap = safeLoad(STATUS_KEY);
     grid.innerHTML = items.map(it => {

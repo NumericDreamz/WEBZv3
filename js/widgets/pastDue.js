@@ -240,14 +240,18 @@
     updateToggleBtn(btnDueTomorrow, counts.due_tomorrow, "Due Tomorrow", toggles.due_tomorrow);
 
     if (state.error && !items.length) {
+      root.hidden = false;
       grid.innerHTML = `<div class="pd-empty">${esc(state.error)}</div>`;
       return;
     }
 
     if (!items.length) {
-      grid.innerHTML = `<div class="pd-empty">No PM or PdM tasks due tomorrow or past due.</div>`;
+      root.hidden = true;
+      grid.innerHTML = "";
       return;
     }
+
+    root.hidden = false;
 
     const visible = classified.filter(({ dueState }) => toggles[dueState] !== false);
     if (!visible.length) {
